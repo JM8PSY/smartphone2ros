@@ -1,6 +1,6 @@
 import pytest
 
-from stats import Expectation, TopicLog, clock_difference
+from phone_sensor_bringup.stats import Expectation, TopicLog, clock_difference
 
 
 def log(stamps, delays=0.0):

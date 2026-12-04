@@ -1,0 +1,56 @@
+# phones.launch.pyが、名前に@DEVICE@の入った表示を端末ごとに増やして使う
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Global Options:
+    Background Color: 48; 48; 48
+    Fixed Frame: world
+    Frame Rate: 30
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Cell Size: 0.5
+      Plane Cell Count: 10
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: true
+      Marker Scale: 0.5
+      Show Names: true
+      Show Axes: true
+      Show Arrows: false
+    - Class: rviz_default_plugins/Image
+      Name: "@DEVICE@ camera"
+      Enabled: true
+      Topic:
+        Value: "@NAMESPACE@/camera/image_raw/compressed"
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+    - Class: rviz_default_plugins/Odometry
+      Name: "@DEVICE@ arcore"
+      Enabled: false
+      Keep: 1000
+      Position Tolerance: 0.02
+      Angle Tolerance: 0.1
+      Topic:
+        Value: "@NAMESPACE@/arcore/odom"
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Name: Current View
+      Distance: 2
+      Pitch: 0.5
+      Yaw: 3.9
+Window Geometry:
+  Width: 1280
+  Height: 800

@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
-"""スマホが出しているトピックの、レート、途切れ、遅延を測る。ROS 2の環境で実行する。
+"""スマホが出しているトピックの、レート、途切れ、遅延を測る。
 
-    python tools/device/measure.py --namespace /phone/pixel7a --duration 60
-    python tools/device/measure.py -n /phone/pixel7a -d 300 --expect "imu/data=200±5%" --max-gap imu/data=0.5
-    python tools/device/measure.py -n /phone/pixel7a -d 60 --serial <adbの端末番号> --json result.json
+    ros2 run phone_sensor_bringup measure --namespace /phone/pixel7a --duration 60
+    ros2 run phone_sensor_bringup measure -n /phone/pixel7a -d 300 --expect "imu/data=200±5%" --max-gap imu/data=0.5
+    ros2 run phone_sensor_bringup measure -n /phone/pixel7a -d 60 --adb <端末番号> --json result.json
 
 遅延は「PCに届いた時刻 - header.stamp」。PCと端末の時計がずれていると、その分だけ狂う。
---serial を付けると、adb経由で時計の差を測って補正する。
+--adb を付けると、adb経由で時計の差を測って補正する。
 """
 from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import struct
+import subprocess
 import sys
 import time
 
@@ -20,8 +22,7 @@ import rclpy
 from rclpy.qos import qos_profile_sensor_data, QoSProfile
 from rosidl_runtime_py.utilities import get_message
 
-from phonectl import Device
-from stats import Expectation, TopicLog, clock_difference
+from phone_sensor_bringup.stats import Expectation, TopicLog, clock_difference
 
 
 def stamp_of(payload: bytes) -> float:
@@ -34,12 +35,11 @@ def starts_with_header(message_type) -> bool:
     return next(iter(message_type.get_fields_and_field_types().values()), None) == "std_msgs/Header"
 
 
-def measure_clock(serial: str | None) -> tuple[float, float]:
-    device = Device(serial)
+def measure_clock(serial: str, adb: str) -> tuple[float, float]:
     samples = []
     for _ in range(20):
         sent = time.time()
-        phone = float(device.shell("date", "+%s.%N"))
+        phone = float(subprocess.check_output([adb, "-s", serial, "shell", "date", "+%s.%N"], text=True))
         samples.append((sent, phone, time.time()))
     return clock_difference(samples)
 
@@ -101,13 +101,14 @@ def main() -> None:
     parser.add_argument("-n", "--namespace", required=True)
     parser.add_argument("-d", "--duration", type=float, default=30)
     parser.add_argument("--settle", type=float, default=3, help="トピックを探す秒数")
-    parser.add_argument("--serial", help="時計の差を測る端末")
+    parser.add_argument("--adb", metavar="SERIAL", help="時計の差を測る端末（adb devicesの番号）")
+    parser.add_argument("--adb-path", default=shutil.which("adb") or "adb")
     parser.add_argument("--expect", action="append", default=[], type=Expectation.parse)
     parser.add_argument("--max-gap", action="append", default=[], metavar="TOPIC=SECONDS")
     parser.add_argument("--json")
     args = parser.parse_args()
 
-    ahead, error = measure_clock(args.serial) if args.serial else (0.0, None)
+    ahead, error = measure_clock(args.adb, args.adb_path) if args.adb else (0.0, None)
     if error is not None:
         print(f"端末の時計はPCより{ahead * 1000:+.1f}ms（誤差±{error * 1000:.1f}ms）")
     logs, end = collect(args.namespace, args.duration, args.settle)

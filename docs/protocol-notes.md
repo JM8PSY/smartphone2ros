@@ -202,4 +202,6 @@ Ubuntuでは、ROS 2の環境を読み込み、`python3 -m venv --system-site-pa
   Windowsファイアウォールの許可が要る可能性がある
 - **rclpyは、トピック名やサービス名が約48文字以上だとクラッシュする。** Fast DDSでも起きるので、rmw_zenohの問題ではない。
   C++のノードでは起きない。PLAN.mdの既定の名前（最長42文字）なら収まる
+- **rclpyのノードは、`--params-file` を渡すと、どんな内容でも起動時に落ちる。** C++のノードは正常。
+  launchの `Node(parameters=...)` は内部でこれを使うので、rclpyのノードには `ros_arguments=["-p", "名前:=値"]` で渡す
 - `ros2` コマンドは `--no-daemon` を付けて使う。デーモンが起動すると、出力をつないだ親プロセスが終わらなくなることがある
