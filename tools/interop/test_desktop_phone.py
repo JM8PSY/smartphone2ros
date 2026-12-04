@@ -5,7 +5,7 @@
 import time
 
 import rclpy
-from conftest import ros2, wait_until
+from conftest import Phone, Router, ros2, wait_until
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from sensor_msgs.msg import Imu
 from std_msgs.msg import String
@@ -78,3 +78,25 @@ def test_phone_comes_back_after_the_router_restarts(phone, router):
     def visible():
         return NODE in ros2("node", "list", "--no-daemon", "--spin-time", "2").splitlines()
     wait_until(visible, 30, "ルータの再起動後にノードが戻る")
+
+
+def test_phone_waits_for_a_router_that_starts_later(classpath):
+    phone, router = Phone(classpath), Router()
+    try:
+        phone.wait_for("Retrying")
+        router.start()
+        phone.wait_for("Connected", 10)
+    finally:
+        phone.kill()
+        router.stop()
+
+
+def test_unreachable_address_fails_soon_and_the_app_can_still_be_closed(classpath):
+    phone = Phone(classpath, "tcp/10.255.255.1:7447")  # 応答がまったくない宛先
+    try:
+        phone.wait_for("Retrying", 15)
+        started = time.monotonic()
+        phone.close()
+        assert time.monotonic() - started < 12
+    finally:
+        phone.kill()

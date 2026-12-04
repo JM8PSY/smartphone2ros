@@ -5,6 +5,7 @@ import os
 import shutil
 import socket
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -37,8 +38,9 @@ class Router:
         wait_until(self._is_listening, 15, "ルータの起動")
 
     def stop(self):
-        self._process.kill()
-        self._process.wait(10)
+        if self._process:
+            self._process.kill()
+            self._process.wait(10)
 
     @staticmethod
     def _is_listening() -> bool:
@@ -50,15 +52,21 @@ class Router:
 class Phone:
     """java コマンドで動かす DesktopPhone。"""
 
-    def __init__(self, classpath: str):
+    def __init__(self, classpath: str, endpoint: str = ENDPOINT):
         java = Path(os.environ["JAVA_HOME"]) / "bin/java" if "JAVA_HOME" in os.environ else "java"
+        self.states: list[str] = []
         self._process = subprocess.Popen(
-            [str(java), "-cp", classpath, "phoneros2.ros.DesktopPhoneKt", ENDPOINT, DOMAIN_ID],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            [str(java), "-Dstdout.encoding=UTF-8", "-cp", classpath,
+             "phoneros2.ros.DesktopPhoneKt", endpoint, DOMAIN_ID],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+        threading.Thread(target=self._read_states, daemon=True).start()
+
+    def _read_states(self):
         for line in self._process.stdout:
-            if line.strip() == "READY":
-                return
-        raise RuntimeError(f"DesktopPhoneが起動しなかった（終了コード {self._process.wait(10)}）")
+            self.states.append(line.strip())
+
+    def wait_for(self, state: str, timeout: float = 15):
+        wait_until(lambda: any(s.startswith(state) for s in self.states), timeout, f"状態が{state}になる")
 
     def close(self):
         """アプリの終了ボタンに相当する。tokenを取り消してから終わる。"""
@@ -106,6 +114,7 @@ def router():
 @pytest.fixture
 def phone(router, classpath):
     p = Phone(classpath)
+    p.wait_for("Connected")
     yield p
     p.kill()
 

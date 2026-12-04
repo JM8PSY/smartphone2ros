@@ -5,6 +5,9 @@ interface RosTransport : AutoCloseable {
     /** ZenohのセッションID（ZID）の文字列表現。 */
     val sessionId: String
 
+    /** ルータとつながっているか。切れてもZenohが自分でつなぎ直すので、falseからtrueに戻ることがある。 */
+    val isConnected: Boolean
+
     /** liveliness tokenを宣言する。戻り値を閉じると取り消す。 */
     fun declareToken(key: String): AutoCloseable
 

@@ -7,6 +7,7 @@ import org.junit.jupiter.api.assertThrows
 import phoneros2.cdr.StringMsg
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 
 class RosNodeTest {
@@ -79,9 +80,12 @@ class RosNodeTest {
 class RecordingTransport : RosTransport {
     class Sent(val key: String, val payload: ByteArray, val attachment: ByteArray)
 
-    val tokens = mutableListOf<String>()
-    val publishers = mutableListOf<String>()
-    val sent = mutableListOf<Sent>()
+    val tokens = CopyOnWriteArrayList<String>()
+    val publishers = CopyOnWriteArrayList<String>()
+    val sent = CopyOnWriteArrayList<Sent>()
+    @Volatile override var isConnected = true
+    @Volatile var isClosed = false
+    @Volatile var putError: Exception? = null
 
     override val sessionId = "abc"
     override fun declareToken(key: String): AutoCloseable {
@@ -93,6 +97,7 @@ class RecordingTransport : RosTransport {
         publishers += key
         return object : TransportPublisher {
             override fun put(payload: ByteArray, attachment: ByteArray) {
+                putError?.let { throw it }
                 sent += Sent(key, payload, attachment)
             }
 
@@ -102,5 +107,7 @@ class RecordingTransport : RosTransport {
         }
     }
 
-    override fun close() {}
+    override fun close() {
+        isClosed = true
+    }
 }

@@ -12,27 +12,25 @@ import kotlin.concurrent.fixedRateTimer
 
 /**
  * PC上で動く偽スマホ。アプリと同じcore-cdrとcore-rosを使い、本物のROS 2と照合するために動かす。
- * 使うのは tools/interop/。標準入力が閉じたら、ノードを正しく閉じて終わる。
+ * 使うのは tools/interop/。接続の状態を標準出力に書き、標準入力が閉じたら正しく閉じて終わる。
  */
 fun main(args: Array<String>) {
     val (endpoint, domainId) = args
-    ZenohTransport.open(endpoint).use { transport ->
-        val node = RosNode(transport, "/phone/desktop", "phone_sensor_node", domainId.toInt(), ::wallClockNanos)
-        node.use {
-            val chatter = node.createPublisher<StringMsg>("chatter", StringMsg.TYPE)
-            val imu = node.createPublisher<Imu>("imu/data", Imu.TYPE, Qos.SENSOR_DATA)
-            val tf = node.createPublisher<TFMessage>("/tf_static", TFMessage.TYPE, Qos.STATIC_TF)
-            tf.publish(TFMessage(listOf(TransformStamped(
-                Header(Time(0, 0), "desktop_base_link"), "desktop_imu_link",
-                Vector3(1.0, 2.0, 3.0), Quaternion.IDENTITY))))
-            var count = 0
-            fixedRateTimer(daemon = true, period = 100) {
-                if (count == 0) println("READY") // 宣言が済んだ印
-                chatter.publish(StringMsg("こんにちは ${count++}"))
-            }
-            fixedRateTimer(daemon = true, period = 5) { imu.publish(sampleImu(wallClockNanos())) }
-            while (System.`in`.read() >= 0) Unit
-        }
+    val link = RosLink(
+        "/phone/desktop", "phone_sensor_node", domainId.toInt(), ::wallClockNanos,
+        openTransport = { ZenohTransport.open(endpoint) }, onState = ::println)
+    link.use {
+        val chatter = link.publisher<StringMsg>("chatter", StringMsg.TYPE)
+        val imu = link.publisher<Imu>("imu/data", Imu.TYPE, Qos.SENSOR_DATA)
+        val tf = link.publisher<TFMessage>("/tf_static", TFMessage.TYPE, Qos.STATIC_TF)
+        tf.publish(TFMessage(listOf(TransformStamped(
+            Header(Time(0, 0), "desktop_base_link"), "desktop_imu_link",
+            Vector3(1.0, 2.0, 3.0), Quaternion.IDENTITY))))
+        link.start()
+        var count = 0
+        fixedRateTimer(daemon = true, period = 100) { chatter.publish(StringMsg("こんにちは ${count++}")) }
+        fixedRateTimer(daemon = true, period = 5) { imu.publish(sampleImu(wallClockNanos())) }
+        while (System.`in`.read() >= 0) Unit
     }
 }
 

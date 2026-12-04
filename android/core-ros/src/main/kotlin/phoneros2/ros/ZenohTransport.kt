@@ -19,8 +19,7 @@ import io.zenoh.qos.Reliability
 class ZenohTransport private constructor(private val session: Session) : RosTransport {
     override val sessionId: String = session.info().zid().getOrThrow().toString()
 
-    /** ルータとつながっているか。切れてもZenohが自動でつなぎ直すので、falseからtrueに戻ることがある。 */
-    val isConnected: Boolean get() = session.info().routersZid().getOrDefault(emptyList()).isNotEmpty()
+    override val isConnected: Boolean get() = session.info().routersZid().getOrDefault(emptyList()).isNotEmpty()
 
     override fun declareToken(key: String): AutoCloseable =
         session.liveliness().declareToken(keyExpr(key)).getOrThrow()
