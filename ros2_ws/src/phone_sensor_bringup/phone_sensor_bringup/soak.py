@@ -17,6 +17,7 @@ from pathlib import Path
 PERIOD_S = 60.0
 MAX_GAP_S = 30.0          # ネットワークの切り替えで許している時間
 MAX_LEAK_MB_PER_HOUR = 3  # 24時間で70MBほど
+EVENT_DRIVEN = {"wifi/scan", "serial/rx"}  # 何かあったときだけ届くので、黙っていても問題ではない
 WARM_UP_S = 1800          # 始めてからしばらくのメモリの増えは、漏れと見なさない
 
 
@@ -46,6 +47,8 @@ def judge(rows: list[dict]) -> dict:
             "min_hz": min(rates, default=0.0), "max_hz": max(rates, default=0.0),
             "max_gap_s": max(gaps, default=float("inf")), "silent_minutes": silent,
             "dropped": dropped[-1] - dropped[0] if dropped else None}
+        if name in EVENT_DRIVEN:
+            continue
         if silent and topics[name]["messages"]:
             problems.append(f"{name}: {silent}分間、1件も届かなかった")
         if gaps and max(gaps) > MAX_GAP_S:

@@ -51,3 +51,12 @@ def test_a_minute_without_the_topic_is_a_silence():
 def test_drops_are_the_difference_from_the_start():
     report = judge([minute(i, dropped=100 + i) for i in range(11)])
     assert report["topics"]["imu/data"]["dropped"] == 10
+
+
+def test_topics_that_only_speak_when_something_happens_may_be_silent():
+    # Wi-Fiスキャンは、画面が消えているとAndroidに間隔を空けられる。シリアルは、相手が送らなければ何も来ない
+    rows = [minute(i) for i in range(10)]
+    for i, row in enumerate(rows):
+        row["topics"]["wifi/scan"] = {"count": 2, "rate_hz": 0.1, "max_gap_s": 55.0} if i % 3 else {"count": 0}
+    assert judge(rows)["problems"] == []
+    assert judge(rows)["topics"]["wifi/scan"]["silent_minutes"] == 4
