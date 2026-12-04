@@ -1,0 +1,4 @@
+# pixi（tools/ros-env）の環境本体
+.pixi/
+__pycache__/
+.pytest_cache/
