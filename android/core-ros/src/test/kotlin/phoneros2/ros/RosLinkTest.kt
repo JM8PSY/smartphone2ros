@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test
 import phoneros2.cdr.StringMsg
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 
 class RosLinkTest {
     private val transports = CopyOnWriteArrayList<RecordingTransport>()
@@ -143,5 +144,33 @@ class RosLinkTest {
         transports.single().putError = IOException("broken")
         pub.publish(StringMsg("x"))
         assertEquals(TopicStats("/phone/a/chatter", published = 0, dropped = 1), link.stats().single())
+    }
+
+    @Test
+    fun `a queued publisher never blocks the sensor and keeps the newest messages`() {
+        val pub = link.publisher<StringMsg>("chatter", StringMsg.TYPE, queueSize = 3)
+        link.start()
+        await("接続") { link.state == LinkState.Connected }
+        val gate = CountDownLatch(1)
+        transports.single().putGate = gate // ネットワークが詰まった状態
+        pub.publish(StringMsg("0"))
+        await("送信スレッドが詰まる") { gate.count == 1L && transports.single().waiting }
+        val started = System.nanoTime()
+        (1..10).forEach { pub.publish(StringMsg("$it")) }
+        assertTrue(System.nanoTime() - started < 500_000_000, "publishが待たされた")
+        gate.countDown()
+        await("送信") { transports.single().sent.size == 4 }
+        assertEquals(listOf("0", "8", "9", "10"), texts(transports.single()))
+        assertEquals(TopicStats("/phone/a/chatter", published = 4, dropped = 7), link.stats().single())
+    }
+
+    @Test
+    fun `closing the link ends the sending threads`() {
+        link.publisher<StringMsg>("queued", StringMsg.TYPE, queueSize = 3)
+        fun senders() = Thread.getAllStackTraces().keys.count { it.name == "pub queued" }
+        assertEquals(1, senders())
+        link.start()
+        link.close()
+        await("スレッドの終了") { senders() == 0 }
     }
 }

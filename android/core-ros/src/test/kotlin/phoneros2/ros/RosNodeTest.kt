@@ -8,6 +8,7 @@ import phoneros2.cdr.StringMsg
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
 
 class RosNodeTest {
@@ -86,6 +87,8 @@ class RecordingTransport : RosTransport {
     @Volatile override var isConnected = true
     @Volatile var isClosed = false
     @Volatile var putError: Exception? = null
+    @Volatile var putGate: CountDownLatch? = null
+    @Volatile var waiting = false
 
     override val sessionId = "abc"
     override fun declareToken(key: String): AutoCloseable {
@@ -98,6 +101,10 @@ class RecordingTransport : RosTransport {
         return object : TransportPublisher {
             override fun put(payload: ByteArray, attachment: ByteArray) {
                 putError?.let { throw it }
+                putGate?.let {
+                    waiting = true
+                    it.await()
+                }
                 sent += Sent(key, payload, attachment)
             }
 

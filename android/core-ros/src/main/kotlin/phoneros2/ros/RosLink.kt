@@ -2,8 +2,10 @@ package phoneros2.ros
 
 import phoneros2.cdr.RosMessage
 import phoneros2.cdr.RosType
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 
 sealed interface LinkState {
@@ -74,10 +76,16 @@ class RosLink(
     override fun close() {
         signals += Signal.STOP
         worker?.join()
+        synchronized(lock) { endpoints.forEach { it.stop() } }
     }
 
-    fun <M : RosMessage> publisher(topic: String, type: RosType, qos: Qos = Qos.DEFAULT): MessagePublisher<M> =
-        add(LinkPublisher<M>(topic, type, qos))
+    /**
+     * [queueSize]が0なら、呼んだスレッドでそのまま送る。1以上なら専用のスレッドで送り、
+     * 送信が詰まっている間に[queueSize]件を超えた分は、古いものから捨てる。
+     */
+    fun <M : RosMessage> publisher(
+        topic: String, type: RosType, qos: Qos = Qos.DEFAULT, queueSize: Int = 0,
+    ): MessagePublisher<M> = add(LinkPublisher<M>(topic, type, qos, queueSize))
 
     fun stats(): List<TopicStats> =
         synchronized(lock) { endpoints.filterIsInstance<LinkPublisher<*>>() }.map { it.stats() }
@@ -151,24 +159,45 @@ class RosLink(
     private interface LinkEndpoint {
         fun bind(node: RosNode)
         fun unbind()
+
+        /** リンクごと終わるとき。もう使われない。 */
+        fun stop()
     }
 
     private inner class LinkPublisher<M : RosMessage>(
-        private val topic: String, private val type: RosType, private val qos: Qos,
+        private val topic: String, private val type: RosType, private val qos: Qos, queueSize: Int,
     ) : MessagePublisher<M>, LinkEndpoint {
-        // ここから下は、すべてこのオブジェクトのロックで守る
-        private var current: RosPublisher<M>? = null
-        private var latched: M? = null
-        private var closed = false
-        private var published = 0L
-        private var dropped = 0L
+        private var current: RosPublisher<M>? = null // このオブジェクトのロックで守る
+        private var latched: M? = null // 同上
+        @Volatile private var closed = false
+        private val published = AtomicLong()
+        private val dropped = AtomicLong()
+
+        private val queue = if (queueSize > 0) ArrayBlockingQueue<M>(queueSize) else null
+        private val sender = queue?.let {
+            thread(name = "pub $topic", isDaemon = true) {
+                try {
+                    while (true) deliver(it.take())
+                } catch (_: InterruptedException) {
+                    // stopSenderで終わる
+                }
+            }
+        }
+
+        override fun publish(message: M) {
+            if (closed) return
+            if (queue == null) return deliver(message)
+            while (!queue.offer(message)) {
+                if (queue.poll() != null) dropped.incrementAndGet()
+            }
+        }
 
         @Synchronized
-        override fun publish(message: M) {
+        private fun deliver(message: M) {
             if (closed) return
             if (qos.transientLocal) latched = message
             val publisher = current
-            if (publisher != null) send(publisher, message) else if (!qos.transientLocal) dropped++
+            if (publisher != null) send(publisher, message) else if (!qos.transientLocal) dropped.incrementAndGet()
         }
 
         @Synchronized
@@ -183,22 +212,26 @@ class RosLink(
             current = null // 中身はノードが閉じる
         }
 
-        @Synchronized
-        fun stats() = TopicStats(RosNames.resolve(namespace, topic), published, dropped)
+        override fun stop() {
+            closed = true
+            sender?.interrupt()
+        }
+
+        fun stats() = TopicStats(RosNames.resolve(namespace, topic), published.get(), dropped.get())
 
         private fun send(publisher: RosPublisher<M>, message: M) {
             try {
                 publisher.publish(message)
-                published++
+                published.incrementAndGet()
             } catch (_: Exception) {
-                dropped++ // 切断はwatchが見つけて直すので、ここでは数えるだけ
+                dropped.incrementAndGet() // 切断はwatchが見つけて直すので、ここでは数えるだけ
             }
         }
 
         override fun close() {
             synchronized(lock) { endpoints -= this }
+            stop()
             synchronized(this) {
-                closed = true
                 current?.close()
                 current = null
             }

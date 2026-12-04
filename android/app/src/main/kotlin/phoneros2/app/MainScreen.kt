@@ -77,6 +77,9 @@ private fun StatusCard(status: ServiceStatus) {
             (status.link as? LinkState.Retrying)?.let {
                 Text(it.reason, style = MaterialTheme.typography.bodySmall)
             }
+            status.problems.forEach {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            }
         }
     }
 }

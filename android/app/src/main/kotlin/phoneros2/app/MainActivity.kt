@@ -18,7 +18,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var store: SettingsStore
     private var settings by mutableStateOf(Settings())
 
-    // 拒否されても始める。通知が出ないだけで、送信はできる
+    // 拒否されても始める。その権限が要るトピックだけが出なくなる
     private val requestPermissions =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { PhoneService.start(this) }
 
@@ -61,7 +61,12 @@ class MainActivity : ComponentActivity() {
 
     private fun start() {
         store.save(settings)
-        requestPermissions.launch(
-            if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray())
+        requestPermissions.launch(buildList {
+            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+            if (settings.gnss.enabled) {
+                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                add(Manifest.permission.ACCESS_COARSE_LOCATION) // Android 12以降は、正確な位置と一緒に求める決まり
+            }
+        }.toTypedArray())
     }
 }

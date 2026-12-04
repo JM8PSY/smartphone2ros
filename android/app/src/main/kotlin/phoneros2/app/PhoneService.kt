@@ -1,5 +1,6 @@
 package phoneros2.app
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -15,6 +17,7 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import phoneros2.ros.LinkState
 import kotlin.concurrent.thread
 
@@ -37,17 +40,27 @@ class PhoneService : Service() {
             return START_NOT_STICKY
         }
         ServiceCompat.startForeground(
-            this, NOTIFICATION_ID, notification(LinkState.Connecting),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            this, NOTIFICATION_ID, notification(mutableStatus.value.link), serviceTypes())
         if (runtime == null) {
             mutableStatus.value = ServiceStatus(running = true)
-            runtime = PhoneRuntime(SettingsStore(this).load(), ::onLinkState)
+            val started = PhoneRuntime(this, SettingsStore(this).load(), ::onLinkState)
+            runtime = started
+            mutableStatus.update { it.copy(problems = started.problems) }
         }
         return START_STICKY
     }
 
+    /** 権限のない種類を渡すと例外になるので、許可されたものだけにする。 */
+    private fun serviceTypes(): Int {
+        var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        if (isGranted(Manifest.permission.ACCESS_FINE_LOCATION)) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        return types
+    }
+
+    private fun isGranted(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
     private fun onLinkState(state: LinkState) {
-        mutableStatus.value = mutableStatus.value.copy(link = state)
+        mutableStatus.update { it.copy(link = state) }
         if (state != LinkState.Stopped) notifications.notify(NOTIFICATION_ID, notification(state))
     }
 
@@ -100,7 +113,12 @@ class PhoneService : Service() {
 }
 
 /** 画面に出すサービスの様子。 */
-data class ServiceStatus(val running: Boolean = false, val link: LinkState = LinkState.Stopped)
+data class ServiceStatus(
+    val running: Boolean = false,
+    val link: LinkState = LinkState.Stopped,
+    /** 動かせなかったセンサと、その理由。 */
+    val problems: List<String> = emptyList(),
+)
 
 fun LinkState.describe(): String = when (this) {
     LinkState.Stopped -> "停止中"

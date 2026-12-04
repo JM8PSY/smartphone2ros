@@ -37,6 +37,20 @@ class SettingsTest {
     }
 
     @Test
+    fun `partial JSON only changes what it mentions`() {
+        val current = valid.copy(gnss = SensorConfig(false, 5.0))
+        val merged = current.merge("""{"domainId":7,"imu":{"rateHz":100}}""")!!
+        assertEquals(current.copy(domainId = 7, imu = SensorConfig(true, 100.0)), merged)
+    }
+
+    @Test
+    fun `rates must be possible`() {
+        assertTrue(valid.copy(imu = SensorConfig(true, 0.0)).problems().single().contains("IMU"))
+        assertTrue(valid.copy(imu = SensorConfig(true, 5000.0)).problems().single().contains("IMU"))
+        assertEquals(emptyList<String>(), valid.copy(imu = SensorConfig(false, 0.0)).problems())
+    }
+
+    @Test
     fun `broken JSON is null, not a crash`() {
         assertNull(Settings.fromJson("{"))
         assertNull(Settings.fromJson("""{"domainId":"x"}"""))
