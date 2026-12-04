@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
                 add(Manifest.permission.ACCESS_FINE_LOCATION)
                 add(Manifest.permission.ACCESS_COARSE_LOCATION) // Android 12以降は、正確な位置と一緒に求める決まり
             }
+            if (settings.camera.enabled) add(Manifest.permission.CAMERA)
         }.toTypedArray())
     }
 }

@@ -12,12 +12,16 @@ import phoneros2.ros.RosLink
 import java.util.Timer
 import kotlin.concurrent.fixedRateTimer
 
+internal const val TAG = "PhoneRos2"
+
 /** 端末にセンサがない、または権限がないため、動かせない。メッセージはそのまま画面に出す。 */
 class SensorUnavailable(message: String) : Exception(message)
 
 /** すべてのセンサが共有するもの。 */
 class SensorEnvironment(
     val context: Context, val link: RosLink, val clock: PhoneClock, private val deviceName: String,
+    /** 動いてはいるが、利用者に知らせたいことを渡す。 */
+    val notice: (String) -> Unit,
 ) {
     /** 端末名を付けたframe_id。複数台を同時に使っても重ならない。 */
     fun frame(name: String) = "${deviceName}_$name"

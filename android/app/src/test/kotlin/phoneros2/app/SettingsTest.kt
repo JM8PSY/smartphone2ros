@@ -4,6 +4,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import phoneros2.sensors.JpegEncoder
+import phoneros2.sensors.LensChoice
 
 class SettingsTest {
     private val valid = Settings(router = "tcp/192.168.1.10:7447", deviceName = "pixel7a")
@@ -48,6 +50,29 @@ class SettingsTest {
         assertTrue(valid.copy(imu = SensorConfig(true, 0.0)).problems().single().contains("IMU"))
         assertTrue(valid.copy(imu = SensorConfig(true, 5000.0)).problems().single().contains("IMU"))
         assertEquals(emptyList<String>(), valid.copy(imu = SensorConfig(false, 0.0)).problems())
+    }
+
+    @Test
+    fun `camera settings use readable names and check their ranges`() {
+        val camera = valid.merge("""{"camera":{"lens":"main","width":640,"height":480,"encoder":"software"}}""")!!.camera
+        assertEquals(CameraConfig(lens = LensChoice.MAIN, width = 640, height = 480, encoder = JpegEncoder.SOFTWARE), camera)
+        assertNull(valid.merge("""{"camera":{"lens":"fisheye"}}"""))
+        assertTrue(valid.copy(camera = CameraConfig(jpegQuality = 0)).problems().single().contains("JPEG"))
+        assertTrue(valid.copy(camera = CameraConfig(rateHz = 0.0)).problems().single().contains("カメラ"))
+    }
+
+    @Test
+    fun `a calibration from the PC can be loaded, and a broken one is explained`() {
+        val calibration = """{"width":640,"height":480,"distortionModel":"plumb_bob","d":[0.1,0,0,0,0],
+            "k":[500,0,320,0,501,240,0,0,1]}"""
+        val loaded = valid.merge("""{"camera":{"calibration":$calibration}}""")!!
+        assertEquals(emptyList<String>(), loaded.problems())
+        assertEquals(501.0, loaded.camera.calibration!!.toCalibration().intrinsics.fy)
+        assertEquals(loaded, Settings.fromJson(loaded.toJson()))
+        assertTrue(valid.merge("""{"camera":{"calibration":${calibration.replace(",240,0,0,1", "")}}}""")!!
+            .problems().single().contains("校正値"))
+        // 明示的にnullを渡せば、消せる
+        assertNull(loaded.merge("""{"camera":{"calibration":null}}""")!!.camera.calibration)
     }
 
     @Test

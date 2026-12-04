@@ -61,23 +61,16 @@ class IlluminanceSource(private val env: SensorEnvironment, rateHz: Double) : Se
     private val manager = env.context.getSystemService(SensorManager::class.java)
     private val sensor = manager.getDefaultSensor(Sensor.TYPE_LIGHT) ?: throw SensorUnavailable("照度：センサがありません")
     private val publisher = env.link.publisher<Illuminance>("illuminance", Illuminance.TYPE, Qos.SENSOR_DATA, queueSize = 5)
-    private val thread = SensorThread("illuminance")
-    private val periodMs = (1000 / rateHz).toLong()
-    private var lux: Float? = null // センサのスレッドだけが触る
-
-    private val tick = object : Runnable {
-        override fun run() {
-            lux?.let {
-                val header = env.header(SystemClock.elapsedRealtimeNanos(), "base_link")
-                publisher.publish(Illuminance(header, it.toDouble(), variance = 0.0))
-            }
-            thread.handler.postDelayed(this, periodMs)
+    @Volatile private var lux: Float? = null
+    private val ticker = Ticker("illuminance", rateHz) {
+        lux?.let {
+            val header = env.header(SystemClock.elapsedRealtimeNanos(), "base_link")
+            publisher.publish(Illuminance(header, it.toDouble(), variance = 0.0))
         }
     }
 
     init {
-        manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL, 0, thread.handler)
-        thread.handler.post(tick)
+        manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL)
     }
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -88,7 +81,7 @@ class IlluminanceSource(private val env: SensorEnvironment, rateHz: Double) : Se
 
     override fun close() {
         manager.unregisterListener(this)
-        thread.close()
+        ticker.close()
         publisher.close()
     }
 }

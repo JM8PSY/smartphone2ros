@@ -1,11 +1,22 @@
 package phoneros2.app
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import phoneros2.ros.RosNames
 import phoneros2.ros.ZenohTransport
+import phoneros2.sensors.CameraCalibration
+import phoneros2.sensors.Intrinsics
+import phoneros2.sensors.JpegEncoder
+import phoneros2.sensors.LensChoice
+import phoneros2.sensors.Pose3
 
 /** アプリの設定。保存にもQRコードにも、このJSONをそのまま使う。 */
 @Serializable
@@ -23,6 +34,11 @@ data class Settings(
     val pressure: SensorConfig = SensorConfig(true, 10.0),
     val illuminance: SensorConfig = SensorConfig(true, 5.0),
     val gnss: SensorConfig = SensorConfig(true, 1.0),
+    val camera: CameraConfig = CameraConfig(),
+    val battery: SensorConfig = SensorConfig(true, 1.0),
+    val diagnostics: SensorConfig = SensorConfig(true, 1.0),
+    /** base_linkから見た、端末（imu_link）の取り付け位置と向き。 */
+    val mount: PoseConfig = PoseConfig(),
 ) {
     val effectiveNamespace: String get() = namespace.ifEmpty { "/phone/$deviceName" }
 
@@ -37,6 +53,14 @@ data class Settings(
         checkRate("気圧", pressure, 100.0)
         checkRate("照度", illuminance, 50.0)
         checkRate("GNSS", gnss, 10.0)
+        checkRate("電池", battery, 10.0)
+        checkRate("診断", diagnostics, 10.0)
+        if (camera.enabled) {
+            if (camera.rateHz !in 0.1..60.0) add("カメラのレートは0.1から60Hzまでです")
+            if (camera.jpegQuality !in 1..100) add("JPEGの品質は1から100までです")
+            if (camera.width !in 160..8192 || camera.height !in 120..8192) add("カメラの解像度が正しくありません")
+            if (camera.calibration?.isComplete == false) add("カメラの校正値は、kが9個、dが4個以上要ります")
+        }
     }
 
     private fun MutableList<String>.checkRate(label: String, config: SensorConfig, max: Double) {
@@ -70,6 +94,54 @@ data class Settings(
 
 @Serializable
 data class SensorConfig(val enabled: Boolean, val rateHz: Double)
+
+@Serializable
+data class CameraConfig(
+    val enabled: Boolean = true,
+    val rateHz: Double = 15.0,
+    @Serializable(LensChoiceSerializer::class) val lens: LensChoice = LensChoice.ULTRA_WIDE,
+    val width: Int = 1280,
+    val height: Int = 720,
+    val jpegQuality: Int = 75,
+    @Serializable(JpegEncoderSerializer::class) val encoder: JpegEncoder = JpegEncoder.AUTO,
+    /** PCで校正した値。あれば、端末に書き込まれた値の代わりに使う。 */
+    val calibration: CalibrationConfig? = null,
+    /** 端末（imu_link）から見た、カメラ（camera_link。前がx、左がy、上がz）の位置と向き。空なら端末の情報から決める。 */
+    val pose: PoseConfig? = null,
+)
+
+/** camera_calibrationの結果（ost.yaml）と同じ項目。 */
+@Serializable
+data class CalibrationConfig(
+    val width: Int, val height: Int, val distortionModel: String, val d: List<Double>, val k: List<Double>,
+) {
+    val isComplete get() = k.size == 9 && d.size >= 4 && width > 0 && height > 0
+
+    fun toCalibration() =
+        CameraCalibration(width, height, distortionModel, d.toDoubleArray(), Intrinsics(k[0], k[4], k[2], k[5]))
+}
+
+/** 位置はメートル、向きは度（固定軸でx、y、zの順に回す）。 */
+@Serializable
+data class PoseConfig(
+    val x: Double = 0.0, val y: Double = 0.0, val z: Double = 0.0,
+    val roll: Double = 0.0, val pitch: Double = 0.0, val yaw: Double = 0.0,
+) {
+    fun toPose() = Pose3(x, y, z, roll, pitch, yaw)
+}
+
+private object LensChoiceSerializer : LowercaseEnumSerializer<LensChoice>("LensChoice", LensChoice.entries)
+private object JpegEncoderSerializer : LowercaseEnumSerializer<JpegEncoder>("JpegEncoder", JpegEncoder.entries)
+
+/** 列挙型を、JSONでは小文字で書く（ULTRA_WIDEは`ultra_wide`）。 */
+private abstract class LowercaseEnumSerializer<E : Enum<E>>(name: String, private val entries: List<E>) : KSerializer<E> {
+    override val descriptor = PrimitiveSerialDescriptor("phoneros2.$name", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: E) = encoder.encodeString(value.name.lowercase())
+    override fun deserialize(decoder: Decoder): E {
+        val text = decoder.decodeString()
+        return entries.find { it.name.lowercase() == text } ?: throw SerializationException("知らない値: $text")
+    }
+}
 
 /** Imuの共分散の対角成分（標準偏差の2乗）。 */
 @Serializable

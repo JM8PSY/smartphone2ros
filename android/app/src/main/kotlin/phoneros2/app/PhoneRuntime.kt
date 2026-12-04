@@ -3,12 +3,16 @@ package phoneros2.app
 import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.PowerManager
-import android.os.SystemClock
 import android.util.Log
-import phoneros2.cdr.StringMsg
+import phoneros2.cdr.TFMessage
 import phoneros2.ros.LinkState
+import phoneros2.ros.Qos
 import phoneros2.ros.RosLink
 import phoneros2.ros.ZenohTransport
+import phoneros2.sensors.BatterySource
+import phoneros2.sensors.CameraOptions
+import phoneros2.sensors.CameraSource
+import phoneros2.sensors.DiagnosticsSource
 import phoneros2.sensors.GnssSource
 import phoneros2.sensors.IlluminanceSource
 import phoneros2.sensors.ImuSource
@@ -16,17 +20,23 @@ import phoneros2.sensors.ImuVariance
 import phoneros2.sensors.PhoneClock
 import phoneros2.sensors.SensorEnvironment
 import phoneros2.sensors.SensorUnavailable
+import phoneros2.sensors.ThermalGovernor
 import phoneros2.sensors.magneticFieldSource
+import phoneros2.sensors.opticalFrameOfLink
 import phoneros2.sensors.pressureSource
-import kotlin.concurrent.fixedRateTimer
+import phoneros2.sensors.staticTransforms
+import java.util.concurrent.CopyOnWriteArrayList
 
 const val TAG = "PhoneRos2"
 const val NODE_NAME = "phone_sensor_node"
 
+private fun CameraConfig.toOptions() =
+    CameraOptions(lens, width, height, rateHz, jpegQuality, encoder, calibration?.toCalibration())
+
 /** 動いている間だけ存在するもの（接続とセンサ）をまとめて持つ。 */
 class PhoneRuntime(context: Context, settings: Settings, onState: (LinkState) -> Unit) : AutoCloseable {
     private val resources = ArrayDeque<AutoCloseable>()
-    private val mutableProblems = mutableListOf<String>()
+    private val mutableProblems = CopyOnWriteArrayList<String>()
 
     /** 動かせなかったセンサと、その理由。 */
     val problems: List<String> get() = mutableProblems
@@ -41,13 +51,8 @@ class PhoneRuntime(context: Context, settings: Settings, onState: (LinkState) ->
                 Log.i(TAG, "接続: $it")
                 onState(it)
             }).also(resources::add)
-        startSensors(SensorEnvironment(context, link, clock, settings.deviceName), settings)
+        startSensors(SensorEnvironment(context, link, clock, settings.deviceName, notice = mutableProblems::add), settings)
 
-        val chatter = link.publisher<StringMsg>("chatter", StringMsg.TYPE)
-        val timer = fixedRateTimer("chatter", daemon = true, period = 1000) {
-            chatter.publish(StringMsg("hello from ${settings.deviceName} ${SystemClock.elapsedRealtime() / 1000}"))
-        }
-        resources += AutoCloseable { timer.cancel() }
         link.start()
     }
 
@@ -60,16 +65,35 @@ class PhoneRuntime(context: Context, settings: Settings, onState: (LinkState) ->
         start(settings.pressure) { pressureSource(env, it) }
         start(settings.illuminance) { IlluminanceSource(env, it) }
         start(settings.gnss) { GnssSource(env, it) }
+        val camera = start(settings.camera.enabled) { CameraSource(env, settings.camera.toOptions()) }
+        if (camera != null) resources += ThermalGovernor(env, camera, settings.camera.rateHz)
+        publishStaticTransforms(env, settings, camera)
+        start(settings.battery) { BatterySource(env, it) }
+        start(settings.diagnostics) { DiagnosticsSource(env, settings.deviceName, it, ::problems) }
+    }
+
+    private fun publishStaticTransforms(env: SensorEnvironment, settings: Settings, camera: CameraSource?) {
+        val cameraPose = settings.camera.pose?.toPose()
+        val transforms = staticTransforms(
+            env::frame, settings.mount.toPose(),
+            cameraPosition = camera?.let { cameraPose?.position ?: it.position },
+            opticalRotation = camera?.let { cameraPose?.rotation?.let(::opticalFrameOfLink) ?: it.opticalRotation })
+        env.link.publisher<TFMessage>("/tf_static", TFMessage.TYPE, Qos.STATIC_TF).publish(TFMessage(transforms))
+    }
+
+    private fun start(config: SensorConfig, open: (Double) -> AutoCloseable) {
+        start(config.enabled) { open(config.rateHz) }
     }
 
     /** 1つ動かせなくても、ほかは動かす。 */
-    private fun start(config: SensorConfig, open: (Double) -> AutoCloseable) {
-        if (!config.enabled) return
-        try {
-            resources += open(config.rateHz)
+    private fun <T : AutoCloseable> start(enabled: Boolean, open: () -> T): T? {
+        if (!enabled) return null
+        return try {
+            open().also(resources::add)
         } catch (e: SensorUnavailable) {
             Log.w(TAG, e.message!!)
             mutableProblems += e.message!!
+            null
         }
     }
 
