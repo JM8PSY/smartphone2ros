@@ -2,23 +2,29 @@ package phoneros2.sensors
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.BluetoothLeScanner
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.ParcelUuid
 import android.os.SystemClock
-import android.util.Log
 import phoneros2.cdr.BleDevice
 import phoneros2.cdr.BleScan
 import phoneros2.cdr.Time
 
 /**
- * `ble/scan`。受信したBLE機器を、決まった間隔でまとめて出す。
+ * `ble/scan`。受信したBLE機器を、決まった間隔でまとめて出す。Bluetoothが切られている間は出さない。
  *
- * 画面が消えている間、Androidは条件を付けないスキャンを止める。そのため、ビーコンだけに絞ったスキャンも同時に動かす。
+ * Androidには、スキャンを弱める決まりが2つある。
+ * - 画面が消えている間は、条件を付けないスキャンを止める。そのため、ビーコンだけに絞ったスキャンも同時に動かす
+ * - 30分続いたスキャンは、ほとんど受信しない状態に落とす。そのため、その前に始め直す
  */
 @SuppressLint("MissingPermission") // 最初に確かめている
 class BleScanSource(private val env: SensorEnvironment, rateHz: Double) : AutoCloseable {
@@ -27,17 +33,61 @@ class BleScanSource(private val env: SensorEnvironment, rateHz: Double) : AutoCl
         env.requirePermission(Manifest.permission.ACCESS_FINE_LOCATION, "BLE")
     }
 
-    private val scanner: BluetoothLeScanner =
-        env.context.getSystemService(BluetoothManager::class.java)?.adapter?.bluetoothLeScanner
-            ?: throw SensorUnavailable("BLE：Bluetoothがないか、切られています")
+    private val adapter = env.context.getSystemService(BluetoothManager::class.java)?.adapter
+        ?: throw SensorUnavailable("BLE：Bluetoothがありません")
     private val publisher = env.link.publisher<BleScan>("ble/scan", BleScan.TYPE)
     private val devices = LatestTable<String, BleDevice>()
+    private val thread = SensorThread("ble-scan")
 
-    private val scans = listOf(emptyList(), BEACONS).map { filters -> Callback().also { scanner.startScan(filters, SETTINGS, it) } }
+    // この2つは、専用のスレッドだけが書く
+    private var scans = emptyList<Pair<BluetoothLeScanner, ScanCallback>>()
+    @Volatile private var scanning = false
+
+    private val restart = Runnable(::startScans)
+
+    private val bluetoothState = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = startScans()
+    }
 
     private val ticker = Ticker("ble", rateHz) {
-        val header = env.header(SystemClock.elapsedRealtimeNanos(), "base_link")
-        publisher.publish(BleScan(header, devices.drain().values.toList()))
+        val found = devices.drain().values.toList()
+        if (scanning) publisher.publish(BleScan(env.header(SystemClock.elapsedRealtimeNanos(), "base_link"), found))
+    }
+
+    init {
+        env.context.registerReceiver(
+            bluetoothState, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), null, thread.handler)
+        thread.handler.post(restart)
+    }
+
+    /** 動いていれば、止めてから始め直す。 */
+    private fun startScans() {
+        stopScans()
+        thread.handler.removeCallbacks(restart)
+        val scanner = adapter.bluetoothLeScanner // Bluetoothが切られていればnull
+        if (scanner == null) {
+            env.notice("ble", "BLE：Bluetoothが切られています")
+            return
+        }
+        try {
+            scans = listOf(emptyList(), BEACONS).map { filters ->
+                val callback = Callback()
+                scanner.startScan(filters, SETTINGS, callback)
+                scanner to callback
+            }
+            scanning = true
+            env.notice("ble", null)
+        } catch (_: IllegalStateException) { // ちょうど切られたところ。入れば、また呼ばれる
+            env.notice("ble", "BLE：Bluetoothが切られています")
+        }
+        thread.handler.postDelayed(restart, RESTART_MS)
+    }
+
+    private fun stopScans() {
+        scanning = false
+        // Bluetoothが切られた後は例外になる。そのときは、もう止まっている
+        scans.forEach { (scanner, callback) -> runCatching { scanner.stopScan(callback) } }
+        scans = emptyList()
     }
 
     private inner class Callback : ScanCallback() {
@@ -50,19 +100,22 @@ class BleScanSource(private val env: SensorEnvironment, rateHz: Double) : AutoCl
                 record?.bytes ?: ByteArray(0)))
         }
 
-        override fun onScanFailed(errorCode: Int) {
-            Log.w(TAG, "BLE: スキャンできない（$errorCode）")
-        }
+        override fun onScanFailed(errorCode: Int) = env.notice("ble", "BLE：スキャンできません（エラー$errorCode）")
     }
 
     override fun close() {
-        // 途中でBluetoothを切られていると例外になる
-        scans.forEach { runCatching { scanner.stopScan(it) } }
+        env.context.unregisterReceiver(bluetoothState)
         ticker.close()
+        thread.handler.post {
+            stopScans()
+            thread.handler.removeCallbacks(restart)
+            thread.close()
+        }
         publisher.close()
     }
 
     private companion object {
+        const val RESTART_MS = 25 * 60_000L
         val SETTINGS: ScanSettings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
 
         /** iBeacon、AltBeaconの一部、Eddystone。 */

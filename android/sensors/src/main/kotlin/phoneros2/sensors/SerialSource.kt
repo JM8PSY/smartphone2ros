@@ -10,7 +10,7 @@ import com.hoho.android.usbserial.driver.UsbSerialProber
 import phoneros2.cdr.UInt8MultiArray
 
 /** USB-OTGでつないだマイコンとの中継。`serial/tx`で受けたバイト列を送り、届いたものを`serial/rx`に出す。 */
-class SerialSource(env: SensorEnvironment, private val baudRate: Int) : AutoCloseable {
+class SerialSource(private val env: SensorEnvironment, private val baudRate: Int) : AutoCloseable {
     private val context: Context = env.context
     private val manager = context.getSystemService(UsbManager::class.java)
     private var askedDevice: String? = null // 読む側のスレッドだけが触る
@@ -24,6 +24,7 @@ class SerialSource(env: SensorEnvironment, private val baudRate: Int) : AutoClos
     private fun open(): SerialConnection? {
         val driver = UsbSerialProber.getDefaultProber().findAllDrivers(manager).firstOrNull()
         if (driver == null) {
+            env.notice("serial", null)
             askedDevice = null // 抜かれたら、次に挿されたときにまた許可を求める
             return null
         }
@@ -34,6 +35,7 @@ class SerialSource(env: SensorEnvironment, private val baudRate: Int) : AutoClos
                 // 返事は受け取らない。許可されたかどうかは、次に開くときに分かる
                 val intent = Intent("phoneros2.USB_PERMISSION").setPackage(context.packageName)
                 manager.requestPermission(device, PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE))
+                env.notice("serial", "USBシリアル：端末の画面で、USB機器へのアクセスを許可してください")
             }
             return null
         }
@@ -46,8 +48,10 @@ class SerialSource(env: SensorEnvironment, private val baudRate: Int) : AutoClos
             runCatching { port.dtr = true }
         } catch (e: Exception) {
             usb.close()
+            env.notice("serial", "USBシリアル：${baudRate}bpsで開けません（${e.message ?: e.javaClass.simpleName}）")
             throw e
         }
+        env.notice("serial", null)
         Log.i(TAG, "シリアル: ${device.productName} を${baudRate}bpsで開いた")
         return UsbConnection(port)
     }

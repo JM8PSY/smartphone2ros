@@ -17,6 +17,12 @@ android {
         versionName = "0.1.0"
         ndk.abiFilters += listOf("arm64-v8a", "x86_64") // 実機とエミュレータ
     }
+    buildTypes {
+        release {
+            // ストアには出さず、自分でビルドして入れるためのもの。署名は、どの環境にもあるデバッグ用の鍵を使う
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
     buildFeatures {
         buildConfig = true
         compose = true

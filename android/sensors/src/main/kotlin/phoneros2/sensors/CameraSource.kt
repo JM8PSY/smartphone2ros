@@ -91,6 +91,7 @@ class CameraSource(private val env: SensorEnvironment, private val options: Came
     private var device: CameraDevice? = null
     private var session: CameraCaptureSession? = null
     private var closed = false
+    private val reopen = Runnable(::open)
 
     init {
         reader.setOnImageAvailableListener({ onImage(it) }, thread.handler)
@@ -114,12 +115,13 @@ class CameraSource(private val env: SensorEnvironment, private val options: Came
 
     @SuppressLint("MissingPermission") // 最初に確かめている
     private fun open() {
-        if (closed) return
+        if (closed || device != null) return
         try {
             manager.openCamera(lens.id, thread.handler::post, object : CameraDevice.StateCallback() {
                 override fun onOpened(camera: CameraDevice) {
                     if (closed) return camera.close()
                     device = camera
+                    env.notice("camera", null)
                     createSession(camera)
                 }
 
@@ -152,7 +154,17 @@ class CameraSource(private val env: SensorEnvironment, private val options: Came
 
     private fun startCapture() {
         val session = session ?: return
-        val request = session.device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
+        try {
+            session.setRepeatingRequest(captureRequest(session.device), null, thread.handler)
+        } catch (e: CameraAccessException) {
+            reopenLater(session.device, e.message)
+        } catch (_: IllegalStateException) {
+            // カメラかセッションが閉じた直後。onDisconnectedかonErrorが後始末をする
+        }
+    }
+
+    private fun captureRequest(camera: CameraDevice): CaptureRequest {
+        val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
         request.addTarget(reader.surface)
         request[CaptureRequest.JPEG_QUALITY] = options.jpegQuality.toByte()
         traits[CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES]?.let { ranges ->
@@ -168,13 +180,7 @@ class CameraSource(private val env: SensorEnvironment, private val options: Came
         request.turnOffIfSupported(
             CameraCharacteristics.DISTORTION_CORRECTION_AVAILABLE_MODES,
             CaptureRequest.DISTORTION_CORRECTION_MODE, CameraMetadata.DISTORTION_CORRECTION_MODE_OFF)
-        try {
-            session.setRepeatingRequest(request.build(), null, thread.handler)
-        } catch (e: CameraAccessException) {
-            reopenLater(session.device, e.message)
-        } catch (_: IllegalStateException) {
-            // セッションが閉じた直後。onDisconnectedかonErrorが後始末をする
-        }
+        return request.build()
     }
 
     private fun CaptureRequest.Builder.turnOffIfSupported(
@@ -183,11 +189,18 @@ class CameraSource(private val env: SensorEnvironment, private val options: Came
         if (traits[modes]?.contains(off) == true) this[key] = off
     }
 
+    /**
+     * 開くのに失敗すると、onErrorが呼ばれたうえに例外も出る。1回の失敗で2回呼ばれても、予約は1つだけにする
+     * （そうしないと、再試行のたびに予約が倍に増える）。
+     */
     private fun reopenLater(camera: CameraDevice?, reason: String?) {
-        Log.w(TAG, "カメラ: $reason。${RETRY_MS}ms後に開き直す")
-        closeDevice()
         camera?.close()
-        if (!closed) thread.handler.postDelayed(::open, RETRY_MS)
+        if (closed || (camera != null && device != null && camera !== device)) return // 前の接続の後始末
+        closeDevice()
+        if (thread.handler.hasCallbacks(reopen)) return
+        Log.w(TAG, "カメラ: $reason。${RETRY_MS}ms後に開き直す")
+        env.notice("camera", "カメラ：使えません。空くのを待っています")
+        thread.handler.postDelayed(reopen, RETRY_MS)
     }
 
     private fun closeDevice() {
@@ -227,7 +240,7 @@ class CameraSource(private val env: SensorEnvironment, private val options: Came
             traits[CameraCharacteristics.LENS_INTRINSIC_CALIBRATION], traits[CameraCharacteristics.LENS_DISTORTION],
             array.width(), array.height(), size.width, size.height)
         if (calibration == null) {
-            env.notice("カメラ：端末に校正値がないので、camera_infoのKは0です")
+            env.notice("calibration", "カメラ：端末に校正値がないので、camera_infoのKは0です")
             return { uncalibratedCameraInfo(it, size.width, size.height) }
         }
         val toInfo = { header: Header -> calibration.toCameraInfo(header, size.width, size.height) }

@@ -18,6 +18,16 @@ data class Intrinsics(val fx: Double, val fy: Double, val cx: Double, val cy: Do
     }
 }
 
+/**
+ * 画像全体を、縦横別々の倍率で[width]x[height]に縮めたときの値に直す。
+ * ARCoreの深度画像はこの形で、カメラ画像と縦横比が違うことがある。
+ */
+fun Intrinsics.stretched(fromWidth: Int, fromHeight: Int, width: Int, height: Int): Intrinsics {
+    val x = width.toDouble() / fromWidth
+    val y = height.toDouble() / fromHeight
+    return Intrinsics(fx * x, fy * y, cx * x, cy * y)
+}
+
 /** ある解像度で得られた校正値。[d]の並びはOpenCV（`plumb_bob`ならk1、k2、p1、p2、k3）。 */
 class CameraCalibration(
     val width: Int, val height: Int, val distortionModel: String, val d: DoubleArray, val intrinsics: Intrinsics,

@@ -75,10 +75,11 @@ class SerialBridgeTest {
     }
 
     @Test
-    fun `a failure while opening is retried`() {
-        var attempts = 0
+    fun `a failure while opening is retried whatever it is`() {
+        // 出せないボーレートなどでは、IOException以外が飛んでくる
+        val failures = ArrayDeque(listOf(IOException("使用中"), UnsupportedOperationException("ボーレート"), SecurityException("許可")))
         val flaky = SerialBridge(
-            open = { if (attempts++ < 3) throw IOException("使用中") else FakePort() }, onReceived = {}, retryMs = 5)
+            open = { failures.removeFirstOrNull()?.let { throw it } ?: FakePort() }, onReceived = {}, retryMs = 5)
         await("開く") { flaky.isConnected }
         flaky.close()
     }

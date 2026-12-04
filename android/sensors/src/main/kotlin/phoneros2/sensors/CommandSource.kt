@@ -26,7 +26,7 @@ class CommandSource(
     private val cameras = env.context.getSystemService(CameraManager::class.java)
     private val vibrator = env.context.getSystemService(VibratorManager::class.java).defaultVibrator
     private val speech = TextToSpeech(env.context) { status ->
-        if (status != TextToSpeech.SUCCESS) env.notice("読み上げ：この端末では使えません")
+        if (status != TextToSpeech.SUCCESS) env.notice("speech", "読み上げ：この端末では使えません")
     }
 
     private val subscriptions = listOf(
@@ -56,15 +56,11 @@ class CommandSource(
     private fun torch(on: Boolean) {
         Log.i(TAG, "命令: torch $on")
         if (camera != null) return camera.setTorch(on)
-        val id = cameras.cameraIdList.firstOrNull {
-            cameras.getCameraCharacteristics(it)[CameraCharacteristics.FLASH_INFO_AVAILABLE] == true
-        }
-        if (id == null) {
-            Log.w(TAG, "ライトがない")
-            return
-        }
         try {
-            cameras.setTorchMode(id, on)
+            val id = cameras.cameraIdList.firstOrNull {
+                cameras.getCameraCharacteristics(it)[CameraCharacteristics.FLASH_INFO_AVAILABLE] == true
+            }
+            if (id != null) cameras.setTorchMode(id, on) else Log.w(TAG, "ライトがない")
         } catch (e: CameraAccessException) {
             Log.w(TAG, "ライトを使えない: ${e.message}")
         }

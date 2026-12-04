@@ -30,7 +30,6 @@ import phoneros2.sensors.ThermalGovernor
 import phoneros2.sensors.WifiScanSource
 import phoneros2.sensors.magneticFieldSource
 import phoneros2.sensors.pressureSource
-import java.util.concurrent.CopyOnWriteArrayList
 
 const val TAG = "PhoneRos2"
 const val NODE_NAME = "phone_sensor_node"
@@ -53,7 +52,7 @@ interface RuntimeListener {
 class PhoneRuntime(context: Context, settings: Settings, private val listener: RuntimeListener) : AutoCloseable {
     private val resources = ArrayDeque<AutoCloseable>()
     private val link: RosLink
-    private val problems = CopyOnWriteArrayList<String>()
+    private val notices = LinkedHashMap<String, String>() // このオブジェクトのロックで守る
 
     fun topicStats(): List<TopicStats> = link.stats()
 
@@ -71,7 +70,7 @@ class PhoneRuntime(context: Context, settings: Settings, private val listener: R
             Log.i(TAG, "ネットワークが替わったので、つなぎ直す")
             link.reconnect()
         }
-        startSensors(SensorEnvironment(context, link, clock, settings.deviceName, notice = ::report), settings)
+        startSensors(SensorEnvironment(context, link, clock, settings.deviceName, ::notice), settings)
 
         link.start()
     }
@@ -92,7 +91,7 @@ class PhoneRuntime(context: Context, settings: Settings, private val listener: R
         start(settings.commands) { CommandSource(env, camera, listener::onDisplay) }
         start(settings.serial.enabled) { SerialSource(env, settings.serial.baudRate) }
         start(settings.battery) { BatterySource(env, it) }
-        start(settings.diagnostics) { DiagnosticsSource(env, settings.deviceName, it) { problems } }
+        start(settings.diagnostics) { DiagnosticsSource(env, settings.deviceName, it, ::problems) }
     }
 
     /** カメラは1つのものしか使えない。ARCoreを使うときは、画像もそちらから出す。 */
@@ -119,19 +118,32 @@ class PhoneRuntime(context: Context, settings: Settings, private val listener: R
         return try {
             open().also(resources::add)
         } catch (e: SensorUnavailable) {
-            report(e.message!!)
+            notice(e.message!!, e.message)
+            null
+        } catch (e: Exception) { // 始めようとした瞬間にカメラやBluetoothを切られた、など
+            Log.e(TAG, "センサを始められない", e)
+            notice(e.toString(), "始められないセンサがあります（${e.message ?: e.javaClass.simpleName}）")
             null
         }
     }
 
-    private fun report(problem: String) {
-        Log.w(TAG, problem)
-        problems += problem
-        listener.onProblems(problems.toList())
+    @Synchronized
+    private fun problems(): List<String> = notices.values.toList()
+
+    /** [about]について知らせることを置き換える。nullなら消す。 */
+    @Synchronized
+    private fun notice(about: String, message: String?) {
+        val previous = if (message == null) notices.remove(about) else notices.put(about, message)
+        if (previous == message) return
+        if (message != null) Log.w(TAG, message)
+        listener.onProblems(notices.values.toList())
     }
 
-    /** 画面を消しても、CPUとWi-Fiを眠らせない。 */
-    @Suppress("DEPRECATION") // HIGH_PERFの代わりのLOW_LATENCYは、画面が点いている間しか効かない
+    /**
+     * 画面を消しても、CPUとWi-Fiを眠らせない。
+     * Android 14からは、Wi-Fiの分は画面が点いている間しか効かない。消えている間もつながったままだが、遅延は増えうる。
+     */
+    @Suppress("DEPRECATION") // 代わりのLOW_LATENCYは、Android 13でも画面が点いている間しか効かない
     private fun keepAwake(context: Context) {
         val cpu = context.getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$TAG:cpu")
@@ -147,6 +159,9 @@ class PhoneRuntime(context: Context, settings: Settings, private val listener: R
 
     /** 接続を試している途中だと数秒かかる。メインスレッドから呼ばないこと。 */
     override fun close() {
-        while (resources.isNotEmpty()) resources.removeLast().close()
+        while (resources.isNotEmpty()) {
+            // 1つ失敗しても、残り（接続やWakeLock）は必ず閉じる
+            runCatching { resources.removeLast().close() }.onFailure { Log.e(TAG, "閉じられない", it) }
+        }
     }
 }

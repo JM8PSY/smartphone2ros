@@ -6,6 +6,7 @@
     python tools/device/phonectl.py start --router tcp/192.168.1.10:7447 --set deviceName=pixel7a
     python tools/device/phonectl.py stop
 
+startは、指定した項目だけを変えて始める。動いていれば、止めてから始める。--resetを付けると、既定の設定から始める。
 標準ライブラリだけで動く。端末が複数あるときは --serial で選ぶ。
 """
 from __future__ import annotations
@@ -53,9 +54,9 @@ class Device:
     def install(self, apk: Path = APK) -> None:
         self.adb("install", "-r", "-g", str(apk))  # -g: 実行時の権限をすべて許可しておく
 
-    def start(self, settings: dict) -> None:
+    def start(self, settings: dict, reset: bool = False) -> None:
         encoded = base64.b64encode(json.dumps(settings).encode()).decode()
-        self._launch("--es", "settings", encoded, "--es", "command", "start")
+        self._launch("--es", "settings", encoded, "--ez", "reset", str(reset).lower(), "--es", "command", "start")
 
     def stop(self) -> None:
         self._launch("--es", "command", "stop")
@@ -67,7 +68,7 @@ class Device:
 
     def _launch(self, *extras: str) -> None:
         self.shell("input", "keyevent", "KEYCODE_WAKEUP")
-        out = self.shell("am", "start", "-n", f"{PACKAGE}/.MainActivity", *extras)
+        out = self.shell("am", "start", "-n", f"{PACKAGE}/.DebugControlActivity", *extras)
         if "Error" in out:
             raise RuntimeError(out)
 
@@ -90,6 +91,7 @@ def main() -> None:
     target.add_argument("--router")
     target.add_argument("--usb", action="store_true", help="adb reverseでPCのルータにつなぐ")
     start.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="設定の上書き（値はJSONでもよい）")
+    start.add_argument("--reset", action="store_true", help="今の設定を使わず、既定の設定から始める")
     args = parser.parse_args()
 
     device = Device(args.serial)
@@ -100,7 +102,7 @@ def main() -> None:
     else:
         settings = {"router": device.forward_router() if args.usb else args.router}
         settings.update((k, parse_value(v)) for k, v in (item.split("=", 1) for item in args.set))
-        device.start(settings)
+        device.start(settings, args.reset)
 
 
 if __name__ == "__main__":

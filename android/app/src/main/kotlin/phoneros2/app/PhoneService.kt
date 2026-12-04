@@ -43,6 +43,10 @@ class PhoneService : Service() {
             shutDown()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_REFRESH) {
+            if (runtime != null) enterForeground() else if (!stopping) stopSelf()
+            return START_STICKY
+        }
         if (!enterForeground()) {
             notifications.notify(STOPPED_NOTIFICATION_ID, stoppedNotification())
             stopSelf()
@@ -75,7 +79,7 @@ class PhoneService : Service() {
     private fun startRuntime() {
         if (runtime != null) return
         mutableStatus.value = ServiceStatus(running = true)
-        runtime = PhoneRuntime(this, SettingsStore(this).load(), listener)
+        runtime = PhoneRuntime(this, SettingsStore.get(this).settings.value, listener)
     }
 
     /** 権限のない種類を渡すと例外になるので、許可されたものだけにする。 */
@@ -154,6 +158,7 @@ class PhoneService : Service() {
         private const val NOTIFICATION_ID = 1
         private const val STOPPED_NOTIFICATION_ID = 2
         private const val ACTION_STOP = "phoneros2.app.STOP"
+        private const val ACTION_REFRESH = "phoneros2.app.REFRESH"
 
         private val mutableStatus = MutableStateFlow(ServiceStatus())
         val status: StateFlow<ServiceStatus> = mutableStatus.asStateFlow()
@@ -166,6 +171,11 @@ class PhoneService : Service() {
 
         fun start(context: Context) =
             ContextCompat.startForegroundService(context, Intent(context, PhoneService::class.java))
+
+        /** 動いていれば、今の権限と画面の状態で使えるものを取り直す。止まっていれば、何もしない。 */
+        fun refresh(context: Context) {
+            if (runtime != null) context.startService(Intent(context, PhoneService::class.java).setAction(ACTION_REFRESH))
+        }
 
         fun stop(context: Context) {
             context.startService(Intent(context, PhoneService::class.java).setAction(ACTION_STOP))

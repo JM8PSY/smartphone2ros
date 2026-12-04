@@ -93,6 +93,7 @@ class ArCoreSource(
     private val velocity = VelocityEstimator()
     private var tracking = false
     private var mountingKnown = false
+    private var lastFrame = 0L
     private var closed = false
 
     init {
@@ -111,10 +112,11 @@ class ArCoreSource(
             opened.resume()
             timeBase = CameraTimeBase(
                 env.context.getSystemService(CameraManager::class.java).getCameraCharacteristics(opened.cameraConfig.cameraId))
+            env.notice("arcore", null)
             Log.i(TAG, "ARCore: 画像${opened.cameraConfig.imageSize} 深度${opened.config.depthMode}")
             thread.handler.post(::step)
-        } catch (_: CameraNotAvailableException) {
-            retryLater("カメラを使えない")
+        } catch (e: CameraNotAvailableException) {
+            retryLater("カメラを使えない", e)
         } catch (e: UnavailableException) {
             giveUp(e)
         } catch (e: RuntimeException) { // ARCoreの内部の失敗（FatalExceptionなど）
@@ -138,7 +140,7 @@ class ArCoreSource(
             if (depth != null && session.isDepthModeSupported(Config.DepthMode.AUTOMATIC)) {
                 depthMode = Config.DepthMode.AUTOMATIC
             } else if (depth != null) {
-                env.notice("ARCore：この端末は深度を出せません")
+                env.notice("depth", "ARCore：この端末は深度を出せません")
             }
         })
     }
@@ -147,10 +149,16 @@ class ArCoreSource(
         val session = session ?: return
         val frame = try {
             session.update() // 次の画像が届くまで待つ
-        } catch (_: CameraNotAvailableException) {
-            return retryLater("カメラを取られた")
+        } catch (e: CameraNotAvailableException) {
+            return retryLater("カメラを取られた", e)
+        } catch (e: RuntimeException) { // ARCoreの内部の失敗。セッションを作り直せば、直ることがある
+            return retryLater("途中で止まった", e)
         }
-        if (frame.androidCameraTimestamp != 0L) publish(frame)
+        // 次の画像が間に合わないと、前と同じフレームが返る
+        if (frame.androidCameraTimestamp != lastFrame) {
+            lastFrame = frame.androidCameraTimestamp
+            publish(frame)
+        }
         thread.handler.post(::step)
     }
 
@@ -195,7 +203,8 @@ class ArCoreSource(
         if (!output.limiter.accept(elapsed)) return
         acquire(frame::acquireCameraImage)?.use { picture ->
             val header = env.header(elapsed, "camera_optical_frame")
-            output.info.publish(frame.camera.imageIntrinsics.toCameraInfo(header, picture.width, picture.height))
+            output.info.publish(
+                undistortedCameraInfo(header, picture.width, picture.height, frame.camera.imageIntrinsics.toIntrinsics()))
             output.publisher.publish(CompressedImage(header, "jpeg", picture.compressToJpeg(options.camera!!.jpegQuality)))
         }
     }
@@ -206,7 +215,9 @@ class ArCoreSource(
             val header = env.header(elapsed, "camera_optical_frame")
             val (width, height) = picture.width to picture.height
             val plane = picture.planes[0]
-            output.info.publish(frame.camera.textureIntrinsics.toCameraInfo(header, width, height))
+            val (fullWidth, fullHeight) = frame.camera.textureIntrinsics.imageDimensions
+            val intrinsics = frame.camera.textureIntrinsics.toIntrinsics().stretched(fullWidth, fullHeight, width, height)
+            output.info.publish(undistortedCameraInfo(header, width, height, intrinsics))
             output.publisher.publish(RosImage(
                 header, height, width, "16UC1", step = width * 2, packRows(plane.buffer, plane.rowStride, width * 2, height)))
         }
@@ -223,24 +234,22 @@ class ArCoreSource(
     }
 
     /** ARCoreの内部パラメータには、歪みが含まれない。 */
-    private fun CameraIntrinsics.toCameraInfo(header: Header, width: Int, height: Int): CameraInfo {
-        val (arrayWidth, arrayHeight) = imageDimensions
-        val intrinsics = Intrinsics(
-            focalLength[0].toDouble(), focalLength[1].toDouble(), principalPoint[0].toDouble(), principalPoint[1].toDouble())
-        return CameraCalibration(
-            width, height, "plumb_bob", DoubleArray(5), intrinsics.toOutput(arrayWidth, arrayHeight, width, height),
-        ).toCameraInfo(header, width, height)
-    }
+    private fun undistortedCameraInfo(header: Header, width: Int, height: Int, intrinsics: Intrinsics) =
+        CameraCalibration(width, height, "plumb_bob", DoubleArray(5), intrinsics).toCameraInfo(header, width, height)
+
+    private fun CameraIntrinsics.toIntrinsics() = Intrinsics(
+        focalLength[0].toDouble(), focalLength[1].toDouble(), principalPoint[0].toDouble(), principalPoint[1].toDouble())
 
     /** 待っても直らない失敗。ほかのセンサは動かし続ける。 */
     private fun giveUp(e: Exception) {
         Log.e(TAG, "ARCore: 使えない", e)
-        env.notice("ARCore：この端末では使えません（${e.javaClass.simpleName}）")
+        env.notice("arcore", "ARCore：この端末では使えません（${e.javaClass.simpleName}）")
         closeSession()
     }
 
-    private fun retryLater(reason: String) {
-        Log.w(TAG, "ARCore: $reason。${RETRY_MS}ms後に開き直す")
+    private fun retryLater(reason: String, e: Exception) {
+        Log.w(TAG, "ARCore: $reason。${RETRY_MS}ms後に開き直す", e)
+        env.notice("arcore", "ARCore：止まりました。開き直しています")
         closeSession()
         if (!closed) thread.handler.postDelayed(::open, RETRY_MS)
     }

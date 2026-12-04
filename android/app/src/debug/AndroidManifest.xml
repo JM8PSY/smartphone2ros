@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- adbからの操作の入口。デバッグビルドにしか入らない。DUMPはadbのshellが持ち、ふつうのアプリは持てない権限。
+             taskAffinityを空にしないと、アプリが開いているときに、そちらが前に出るだけで渡した内容が捨てられる -->
+        <activity
+            android:name=".DebugControlActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:permission="android.permission.DUMP"
+            android:taskAffinity="" />
+    </application>
+</manifest>

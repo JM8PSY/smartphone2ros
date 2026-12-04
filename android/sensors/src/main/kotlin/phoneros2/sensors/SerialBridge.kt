@@ -41,10 +41,11 @@ class SerialBridge(
                     continue
                 }
                 port.use { readUntilUnplugged(it) }
-            } catch (_: IOException) {
-                sleepQuietly()
             } catch (_: InterruptedException) {
                 // closeで止められた
+            } catch (_: Exception) {
+                // 抜かれた、使用中、出せないボーレートなど。どれも、直されるのを待つ
+                sleepQuietly()
             }
         }
     }

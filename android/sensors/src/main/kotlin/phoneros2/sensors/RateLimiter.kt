@@ -1,18 +1,29 @@
 package phoneros2.sensors
 
 /**
- * 頼んだ周期よりずっと速く届いたものを捨てる。
+ * 頼んだ周期より速く届いたものを間引いて、平均を頼んだレートにする。
  *
- * Androidは、ほかのアプリや合成センサが速い周期を頼むと、全員にその周期で配る。
- * 部品の刻みによる少しの差（200Hzに対する208Hzなど）は、間隔を乱さないようにそのまま通す。
+ * Androidは、ほかのアプリや合成センサが速い周期を頼むと、全員にその周期で配る。カメラは15Hzや30Hzの刻みでしか動かない。
+ * 部品の刻みによる少しの差（200Hzに対する208Hzなど）は、間引くと間隔が乱れてかえって使いにくいので、そのまま通す。
  */
 class RateLimiter(rateHz: Double) {
-    private val minIntervalNanos = (0.75e9 / rateHz).toLong()
+    private val periodNanos = (1e9 / rateHz).toLong()
     private var last: Long? = null
+    private var due = 0L
 
     fun accept(timeNanos: Long): Boolean {
-        if (last?.let { timeNanos - it < minIntervalNanos } == true) return false
+        val previous = last
+        if (previous != null && timeNanos - previous < periodNanos * CLOSE_ENOUGH && timeNanos < due - periodNanos * EARLY) {
+            return false
+        }
+        // 予定を積み上げると平均が合う。間が空いた後や、予定より遅い周期のときは、今から数え直す
+        due = if (previous == null || timeNanos - due > periodNanos / 2) timeNanos + periodNanos else due + periodNanos
         last = timeNanos
         return true
+    }
+
+    private companion object {
+        const val CLOSE_ENOUGH = 0.85
+        const val EARLY = 0.25
     }
 }

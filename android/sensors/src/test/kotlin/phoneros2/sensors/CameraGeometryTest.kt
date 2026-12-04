@@ -36,6 +36,16 @@ class CameraGeometryTest {
     }
 
     @Test
+    fun `a depth image shows the whole camera image, squeezed in each direction`() {
+        // 深度画像は切り取りではない。縦横比が違えば、縦と横の倍率も違う
+        val k = Intrinsics(1500.0, 1500.0, 960.0, 540.0).stretched(1920, 1080, 160, 120)
+        assertEquals(1500.0 / 12, k.fx, 1e-9)
+        assertEquals(1500.0 / 9, k.fy, 1e-9)
+        assertEquals(80.0, k.cx, 1e-9)
+        assertEquals(60.0, k.cy, 1e-9)
+    }
+
+    @Test
     fun `distortion is reordered from Android to OpenCV`() {
         // Android: k1 k2 k3 p1 p2 → plumb_bob: k1 k2 p1 p2 k3
         val calibration = deviceCalibration(

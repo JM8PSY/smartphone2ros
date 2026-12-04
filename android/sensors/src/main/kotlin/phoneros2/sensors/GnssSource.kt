@@ -71,7 +71,7 @@ class GnssSource(private val env: SensorEnvironment, rateHz: Double, raw: Boolea
         }
         manager.registerGnssStatusCallback(satellites, thread.handler)
         if (raw && !manager.registerGnssMeasurementsCallback(measurements, thread.handler)) {
-            env.notice("GNSS：この端末は生の測定値を出せません")
+            env.notice("gnss", "GNSS：この端末は生の測定値を出せません")
         }
         manager.requestLocationUpdates(
             LocationManager.GPS_PROVIDER, (1000 / rateHz).toLong(), 0f, locations, thread.handler.looper)

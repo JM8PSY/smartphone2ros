@@ -20,8 +20,8 @@ class SensorUnavailable(message: String) : Exception(message)
 /** すべてのセンサが共有するもの。 */
 class SensorEnvironment(
     val context: Context, val link: RosLink, val clock: PhoneClock, private val deviceName: String,
-    /** 動いてはいるが、利用者に知らせたいことを渡す。 */
-    val notice: (String) -> Unit,
+    /** 利用者に知らせたいことを、何についてかと一緒に渡す。直ったら、同じ相手にnullを渡して消す。 */
+    val notice: (about: String, message: String?) -> Unit,
 ) {
     /** 端末名を付けたframe_id。複数台を同時に使っても重ならない。 */
     fun frame(name: String) = "${deviceName}_$name"

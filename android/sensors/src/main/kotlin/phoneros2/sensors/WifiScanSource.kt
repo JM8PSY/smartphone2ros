@@ -34,7 +34,7 @@ class WifiScanSource(private val env: SensorEnvironment, rateHz: Double) : AutoC
 
     init {
         if (wifi.isScanThrottleEnabled) {
-            env.notice("Wi-Fiスキャン：Androidの制限で2分に4回までです。開発者向けオプションの「Wi-Fiスキャン スロットリング」で切れます")
+            env.notice("wifi", "Wi-Fiスキャン：Androidの制限で2分に4回までです。開発者向けオプションの「Wi-Fiスキャン スロットリング」で切れます")
         }
         env.context.registerReceiver(receiver, IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION))
     }
