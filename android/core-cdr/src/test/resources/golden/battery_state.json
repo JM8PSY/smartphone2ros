@@ -1,0 +1,48 @@
+{
+  "ros_type": "sensor_msgs/msg/BatteryState",
+  "key": "0/phone/pixel7a/battery/sensor_msgs::msg::dds_::BatteryState_/RIHS01_4bee5dfce981c98faa6828b868307a0a73f992ed0789f374ee96c8f840e69741",
+  "node_liveliness": "@ros2_lv/0/55db90e99f0178d11db253311a321f9f/0/0/NN/%/%phone%pixel7a/phone_sensor_node",
+  "liveliness": "@ros2_lv/0/55db90e99f0178d11db253311a321f9f/0/14/MP/%/%phone%pixel7a/phone_sensor_node/%phone%pixel7a%battery/sensor_msgs::msg::dds_::BatteryState_/RIHS01_4bee5dfce981c98faa6828b868307a0a73f992ed0789f374ee96c8f840e69741/::,10:,:,:,,",
+  "adv_liveliness": [],
+  "attachment": "010000000000000094660cb4e827ee1810c49a67e00d8ccd31c4b5cac4a733adfa",
+  "encoding": "zenoh/bytes",
+  "congestion_control": "DROP",
+  "priority": "DATA",
+  "express": false,
+  "payload": "0001000000f1536515cd5b0712000000706978656c37615f626173655f6c696e6b000000000084400000fc41000080be0000c07f0000c07fec518c400000403f0201020102000000000084400000c07f010000000000fc410600000070686f6e650000000400000061626300",
+  "padding": [
+    34,
+    35,
+    98,
+    99
+  ],
+  "message": {
+    "header": {
+      "stamp": {
+        "sec": 1700000000,
+        "nanosec": 123456789
+      },
+      "frame_id": "pixel7a_base_link"
+    },
+    "voltage": 4.125,
+    "temperature": 31.5,
+    "current": -0.25,
+    "charge": NaN,
+    "capacity": NaN,
+    "design_capacity": 4.385000228881836,
+    "percentage": 0.75,
+    "power_supply_status": 2,
+    "power_supply_health": 1,
+    "power_supply_technology": 2,
+    "present": true,
+    "cell_voltage": [
+      4.125,
+      NaN
+    ],
+    "cell_temperature": [
+      31.5
+    ],
+    "location": "phone",
+    "serial_number": "abc"
+  }
+}

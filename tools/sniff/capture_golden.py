@@ -3,7 +3,8 @@
 
 ルータ（localhost限定）、demo_nodes_cppのtalkerとlistener、golden_node.pyを起動する。
 ROS 2 Jazzyの環境で実行する:
-    python tools/sniff/capture_golden.py
+    python tools/sniff/capture_golden.py              # すべて作り直す
+    python tools/sniff/capture_golden.py battery mag  # 指定したものだけ
 
 パディングを調べるときにわざと壊したデータを読ませるので、
 "sequence size exceeds remaining buffer" が何行か出るのは正常。
@@ -41,7 +42,19 @@ CASES = {
     "nav_sat_fix": "/phone/pixel7a/gnss/fix",
     "compressed_image": "/phone/pixel7a/camera/image_raw/compressed",
     "tf_static": "/tf_static",
+    "magnetic_field": "/phone/pixel7a/mag",
+    "fluid_pressure": "/phone/pixel7a/pressure",
+    "illuminance": "/phone/pixel7a/illuminance",
+    "twist_with_covariance_stamped": "/phone/pixel7a/gnss/vel",
+    "camera_info": "/phone/pixel7a/camera/camera_info",
+    "battery_state": "/phone/pixel7a/battery",
+    "diagnostic_array": "/diagnostics",
+    "u_int8_multi_array": "/phone/pixel7a/serial/rx",
+    "pose_stamped": "/phone/pixel7a/arcore/pose",
+    "odometry": "/phone/pixel7a/arcore/odom",
+    "image": "/phone/pixel7a/arcore/depth",
 }
+SUBSCRIPTION = "listener_subscription"
 ENV = {**os.environ, "RMW_IMPLEMENTATION": "rmw_zenoh_cpp", "ROS_DOMAIN_ID": "0"}
 # LANに公開しない。Windowsでは`[::]`がIPv4を受けないので、IPv4とIPv6を両方書く
 ROUTER_ENV = {
@@ -112,6 +125,9 @@ def build_golden(records: list[dict], topic: str) -> dict:
 
 
 def main() -> None:
+    wanted = sys.argv[1:] or [*CASES, SUBSCRIPTION]
+    if unknown := set(wanted) - {*CASES, SUBSCRIPTION}:
+        raise SystemExit(f"知らない名前: {unknown}。使えるのは {[*CASES, SUBSCRIPTION]}")
     if port_is_open():
         raise SystemExit(f"ポート{PORT}はすでに使われている。ほかのルータを止めてから実行する")
     records: list[dict] = []
@@ -154,15 +170,19 @@ def main() -> None:
             p.wait(10)
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    for name, topic in CASES.items():
-        golden = build_golden(captured, topic)
+    for name in wanted:
+        if name == SUBSCRIPTION:
+            continue
+        golden = build_golden(captured, CASES[name])
         path = OUT_DIR / f"{name}.json"
         path.write_text(json.dumps(golden, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
         print(f"{path.name}: {len(golden['payload']) // 2}B")
+    if SUBSCRIPTION not in wanted:
+        return
     subscriptions = sorted({
         r["key"] for r in captured
         if r["source"] == "liveliness" and "/MS/" in r["key"] and "/%chatter/" in r["key"]})
-    (OUT_DIR / "listener_subscription.txt").write_text(
+    (OUT_DIR / f"{SUBSCRIPTION}.txt").write_text(
         "\n".join(subscriptions) + "\n", encoding="utf-8", newline="\n")
 
 

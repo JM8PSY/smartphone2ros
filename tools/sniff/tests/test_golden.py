@@ -11,7 +11,7 @@ import pytest
 from wire import gid_from_liveliness, parse_attachment, parse_data_key, parse_liveliness
 
 GOLDEN = Path(__file__).parents[3] / "android/core-cdr/src/test/resources/golden"
-NAMES = ["talker_string", "string", "header", "imu", "nav_sat_fix", "compressed_image", "tf_static"]
+NAMES = sorted(p.stem for p in GOLDEN.glob("*.json"))
 
 
 class Cdr:
@@ -43,6 +43,14 @@ class Cdr:
 
     def xyz(self, v, names="xyz"):
         self.prim("d", *(v[n] for n in names))
+
+    def pose(self, p):
+        self.xyz(p["position"])
+        self.xyz(p["orientation"], "xyzw")
+
+    def twist(self, t):
+        self.xyz(t["linear"])
+        self.xyz(t["angular"])
 
     def payload(self):
         return b"\x00\x01\x00\x00" + bytes(self.body)
@@ -80,6 +88,76 @@ def encode(ros_type, m):
             c.string(t["child_frame_id"])
             c.xyz(t["transform"]["translation"])
             c.xyz(t["transform"]["rotation"], "xyzw")
+    elif ros_type == "sensor_msgs/msg/MagneticField":
+        c.header(m["header"])
+        c.xyz(m["magnetic_field"])
+        c.prim("d", *m["magnetic_field_covariance"])
+    elif ros_type == "sensor_msgs/msg/FluidPressure":
+        c.header(m["header"])
+        c.prim("d", m["fluid_pressure"], m["variance"])
+    elif ros_type == "sensor_msgs/msg/Illuminance":
+        c.header(m["header"])
+        c.prim("d", m["illuminance"], m["variance"])
+    elif ros_type == "geometry_msgs/msg/TwistWithCovarianceStamped":
+        c.header(m["header"])
+        c.twist(m["twist"]["twist"])
+        c.prim("d", *m["twist"]["covariance"])
+    elif ros_type == "sensor_msgs/msg/CameraInfo":
+        c.header(m["header"])
+        c.prim("I", m["height"], m["width"])
+        c.string(m["distortion_model"])
+        c.prim("I", len(m["d"]))
+        c.prim("d", *m["d"], *m["k"], *m["r"], *m["p"])
+        c.prim("I", m["binning_x"], m["binning_y"])
+        c.prim("I", *(m["roi"][k] for k in ("x_offset", "y_offset", "height", "width")))
+        c.prim("?", m["roi"]["do_rectify"])
+    elif ros_type == "sensor_msgs/msg/BatteryState":
+        c.header(m["header"])
+        c.prim("f", *(m[k] for k in (
+            "voltage", "temperature", "current", "charge", "capacity", "design_capacity", "percentage")))
+        c.prim("B", m["power_supply_status"], m["power_supply_health"], m["power_supply_technology"])
+        c.prim("?", m["present"])
+        for k in ("cell_voltage", "cell_temperature"):
+            c.prim("I", len(m[k]))
+            c.prim("f", *m[k])
+        c.string(m["location"])
+        c.string(m["serial_number"])
+    elif ros_type == "diagnostic_msgs/msg/DiagnosticArray":
+        c.header(m["header"])
+        c.prim("I", len(m["status"]))
+        for s in m["status"]:
+            c.prim("B", ord(s["level"]))  # byte型は1文字の文字列になる
+            c.string(s["name"])
+            c.string(s["message"])
+            c.string(s["hardware_id"])
+            c.prim("I", len(s["values"]))
+            for v in s["values"]:
+                c.string(v["key"])
+                c.string(v["value"])
+    elif ros_type == "std_msgs/msg/UInt8MultiArray":
+        c.prim("I", len(m["layout"]["dim"]))
+        for d in m["layout"]["dim"]:
+            c.string(d["label"])
+            c.prim("I", d["size"], d["stride"])
+        c.prim("I", m["layout"]["data_offset"], len(m["data"]))
+        c.body += bytes(m["data"])
+    elif ros_type == "geometry_msgs/msg/PoseStamped":
+        c.header(m["header"])
+        c.pose(m["pose"])
+    elif ros_type == "nav_msgs/msg/Odometry":
+        c.header(m["header"])
+        c.string(m["child_frame_id"])
+        c.pose(m["pose"]["pose"])
+        c.prim("d", *m["pose"]["covariance"])
+        c.twist(m["twist"]["twist"])
+        c.prim("d", *m["twist"]["covariance"])
+    elif ros_type == "sensor_msgs/msg/Image":
+        c.header(m["header"])
+        c.prim("I", m["height"], m["width"])
+        c.string(m["encoding"])
+        c.prim("B", m["is_bigendian"])
+        c.prim("I", m["step"], len(m["data"]))
+        c.body += bytes(m["data"])
     else:
         raise AssertionError(f"未対応の型: {ros_type}")
     return c

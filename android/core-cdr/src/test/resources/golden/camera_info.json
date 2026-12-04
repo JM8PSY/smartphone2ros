@@ -1,0 +1,85 @@
+{
+  "ros_type": "sensor_msgs/msg/CameraInfo",
+  "key": "0/phone/pixel7a/camera/camera_info/sensor_msgs::msg::dds_::CameraInfo_/RIHS01_b3dfd68ff46c9d56c80fd3bd4ed22c7a4ddce8c8348f2f59c299e73118e7e275",
+  "node_liveliness": "@ros2_lv/0/55db90e99f0178d11db253311a321f9f/0/0/NN/%/%phone%pixel7a/phone_sensor_node",
+  "liveliness": "@ros2_lv/0/55db90e99f0178d11db253311a321f9f/0/13/MP/%/%phone%pixel7a/phone_sensor_node/%phone%pixel7a%camera%camera_info/sensor_msgs::msg::dds_::CameraInfo_/RIHS01_b3dfd68ff46c9d56c80fd3bd4ed22c7a4ddce8c8348f2f59c299e73118e7e275/2::,5:,:,:,,",
+  "adv_liveliness": [],
+  "attachment": "0100000000000000f8e90bb4e827ee1810448f3491fa907015d402aa14453b288a",
+  "encoding": "zenoh/bytes",
+  "congestion_control": "DROP",
+  "priority": "DATA",
+  "express": false,
+  "payload": "0001000000f1536515cd5b0714000000706978656c37615f63616d6572615f6c696e6b00d0020000000500000a000000706c756d625f626f620000000500000000000000000000000000e03f000000000000e43f000000000000e83f000000000000ec3f000000000000f03f0000000000c082400000000000c182400000000000c282400000000000c382400000000000c482400000000000c582400000000000c682400000000000c782400000000000c88240000000000000f03f000000000000f23f000000000000f43f000000000000f63f000000000000f83f000000000000fa3f000000000000fc3f000000000000fe3f00000000000000400000000000e085400000000000e185400000000000e285400000000000e385400000000000e485400000000000e585400000000000e685400000000000e785400000000000e885400000000000e985400000000000ea85400000000000eb854002000000030000000400000005000000060000000700000001",
+  "padding": [
+    58,
+    59,
+    64,
+    65,
+    66,
+    67
+  ],
+  "message": {
+    "header": {
+      "stamp": {
+        "sec": 1700000000,
+        "nanosec": 123456789
+      },
+      "frame_id": "pixel7a_camera_link"
+    },
+    "height": 720,
+    "width": 1280,
+    "distortion_model": "plumb_bob",
+    "d": [
+      0.5,
+      0.625,
+      0.75,
+      0.875,
+      1.0
+    ],
+    "k": [
+      600.0,
+      600.125,
+      600.25,
+      600.375,
+      600.5,
+      600.625,
+      600.75,
+      600.875,
+      601.0
+    ],
+    "r": [
+      1.0,
+      1.125,
+      1.25,
+      1.375,
+      1.5,
+      1.625,
+      1.75,
+      1.875,
+      2.0
+    ],
+    "p": [
+      700.0,
+      700.125,
+      700.25,
+      700.375,
+      700.5,
+      700.625,
+      700.75,
+      700.875,
+      701.0,
+      701.125,
+      701.25,
+      701.375
+    ],
+    "binning_x": 2,
+    "binning_y": 3,
+    "roi": {
+      "x_offset": 4,
+      "y_offset": 5,
+      "height": 6,
+      "width": 7,
+      "do_rectify": true
+    }
+  }
+}

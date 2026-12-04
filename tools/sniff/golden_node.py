@@ -6,13 +6,19 @@
 """
 import rclpy
 from builtin_interfaces.msg import Time
-from geometry_msgs.msg import Quaternion, Transform, TransformStamped, Vector3
+from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
+from geometry_msgs.msg import (
+    Point, Pose, PoseStamped, PoseWithCovariance, Quaternion, Transform, TransformStamped, Twist,
+    TwistWithCovariance, TwistWithCovarianceStamped, Vector3)
+from nav_msgs.msg import Odometry
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
-from sensor_msgs.msg import CompressedImage, Imu, NavSatFix, NavSatStatus
-from std_msgs.msg import Header, String
+from sensor_msgs.msg import (
+    BatteryState, CameraInfo, CompressedImage, FluidPressure, Illuminance, Image, Imu, MagneticField, NavSatFix,
+    NavSatStatus, RegionOfInterest)
+from std_msgs.msg import Header, MultiArrayDimension, MultiArrayLayout, String, UInt8MultiArray
 from tf2_msgs.msg import TFMessage
 
 STAMP = Time(sec=1700000000, nanosec=123456789)
@@ -22,8 +28,12 @@ def header(frame_id: str) -> Header:
     return Header(stamp=STAMP, frame_id=frame_id)
 
 
-def covariance(base: float) -> list[float]:
-    return [base + i / 8 for i in range(9)]
+def covariance(base: float, size: int = 9) -> list[float]:
+    return [base + i / 8 for i in range(size)]
+
+
+POSE = Pose(position=Point(x=1.5, y=-2.5, z=3.5), orientation=Quaternion(x=0.1, y=-0.2, z=0.3, w=0.9))
+TWIST = Twist(linear=Vector3(x=0.1, y=0.2, z=0.3), angular=Vector3(x=0.4, y=0.5, z=0.6))
 
 
 DEFAULT_QOS = QoSProfile(depth=10)
@@ -63,6 +73,46 @@ MESSAGES = [
                 translation=Vector3(x=-0.04, y=0.05, z=-0.06),
                 rotation=Quaternion(x=0.5, y=-0.5, z=0.5, w=-0.5))),
     ])),
+    ("mag", qos_profile_sensor_data, MagneticField(
+        header=header("pixel7a_imu_link"), magnetic_field=Vector3(x=2.1e-5, y=-3.2e-5, z=4.3e-5),
+        magnetic_field_covariance=covariance(3.0))),
+    ("pressure", qos_profile_sensor_data, FluidPressure(
+        header=header("pixel7a_imu_link"), fluid_pressure=101325.25, variance=4.0)),
+    ("illuminance", qos_profile_sensor_data, Illuminance(
+        header=header("pixel7a_light_link"), illuminance=321.5, variance=9.0)),
+    ("gnss/vel", qos_profile_sensor_data, TwistWithCovarianceStamped(
+        header=header("pixel7a_gnss_link"),
+        twist=TwistWithCovariance(twist=TWIST, covariance=covariance(5.0, 36)))),
+    ("camera/camera_info", qos_profile_sensor_data, CameraInfo(
+        header=header("pixel7a_camera_link"), height=720, width=1280, distortion_model="plumb_bob",
+        d=covariance(0.5, 5), k=covariance(600.0), r=covariance(1.0), p=covariance(700.0, 12),
+        binning_x=2, binning_y=3,
+        roi=RegionOfInterest(x_offset=4, y_offset=5, height=6, width=7, do_rectify=True))),
+    # 測れない値はNaNにする決まり。スマホも同じように出す
+    ("battery", DEFAULT_QOS, BatteryState(
+        header=header("pixel7a_base_link"), voltage=4.125, temperature=31.5, current=-0.25, charge=float("nan"),
+        capacity=float("nan"), design_capacity=4.385, percentage=0.75,
+        power_supply_status=BatteryState.POWER_SUPPLY_STATUS_DISCHARGING,
+        power_supply_health=BatteryState.POWER_SUPPLY_HEALTH_GOOD,
+        power_supply_technology=BatteryState.POWER_SUPPLY_TECHNOLOGY_LION, present=True,
+        cell_voltage=[4.125, float("nan")], cell_temperature=[31.5], location="phone", serial_number="abc")),
+    ("/diagnostics", DEFAULT_QOS, DiagnosticArray(header=header(""), status=[
+        DiagnosticStatus(
+            level=DiagnosticStatus.WARN, name="pixel7a: thermal", message="hot", hardware_id="pixel7a",
+            values=[KeyValue(key="status", value="moderate"), KeyValue(key="battery_c", value="41.5")]),
+        DiagnosticStatus(level=DiagnosticStatus.OK, name="pixel7a: imu/data", message="ok", hardware_id="pixel7a"),
+    ])),
+    ("serial/rx", DEFAULT_QOS, UInt8MultiArray(
+        layout=MultiArrayLayout(dim=[MultiArrayDimension(label="bytes", size=3, stride=3)], data_offset=1),
+        data=[0, 127, 255])),
+    ("arcore/pose", qos_profile_sensor_data, PoseStamped(header=header("pixel7a_arcore_odom"), pose=POSE)),
+    ("arcore/odom", qos_profile_sensor_data, Odometry(
+        header=header("pixel7a_arcore_odom"), child_frame_id="pixel7a_arcore_link",
+        pose=PoseWithCovariance(pose=POSE, covariance=covariance(6.0, 36)),
+        twist=TwistWithCovariance(twist=TWIST, covariance=covariance(7.0, 36)))),
+    ("arcore/depth", qos_profile_sensor_data, Image(
+        header=header("pixel7a_arcore_camera_link"), height=2, width=3, encoding="16UC1", is_bigendian=0, step=6,
+        data=bytes(range(12)))),
 ]
 
 

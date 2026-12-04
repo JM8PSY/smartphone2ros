@@ -1,0 +1,43 @@
+{
+  "ros_type": "sensor_msgs/msg/MagneticField",
+  "key": "0/phone/pixel7a/mag/sensor_msgs::msg::dds_::MagneticField_/RIHS01_e80f32f56a20486c9923008fc1a1db07bbb273cbbf6a5b3bfa00835ee00e4dff",
+  "node_liveliness": "@ros2_lv/0/55db90e99f0178d11db253311a321f9f/0/0/NN/%/%phone%pixel7a/phone_sensor_node",
+  "liveliness": "@ros2_lv/0/55db90e99f0178d11db253311a321f9f/0/9/MP/%/%phone%pixel7a/phone_sensor_node/%phone%pixel7a%mag/sensor_msgs::msg::dds_::MagneticField_/RIHS01_e80f32f56a20486c9923008fc1a1db07bbb273cbbf6a5b3bfa00835ee00e4dff/2::,5:,:,:,,",
+  "adv_liveliness": [],
+  "attachment": "0100000000000000ac3c0ab4e827ee1810258a0dbed0c750df08efa85ceba00121",
+  "encoding": "zenoh/bytes",
+  "congestion_control": "DROP",
+  "priority": "DATA",
+  "express": false,
+  "payload": "0001000000f1536515cd5b0711000000706978656c37615f696d755f6c696e6b00000000c9c7ee022505f63e8dedb5a0f7c600bf3677f4bf5c8b063f000000000000084000000000000009400000000000000a400000000000000b400000000000000c400000000000000d400000000000000e400000000000000f400000000000001040",
+  "padding": [
+    33,
+    34,
+    35
+  ],
+  "message": {
+    "header": {
+      "stamp": {
+        "sec": 1700000000,
+        "nanosec": 123456789
+      },
+      "frame_id": "pixel7a_imu_link"
+    },
+    "magnetic_field": {
+      "x": 2.1e-05,
+      "y": -3.2e-05,
+      "z": 4.3e-05
+    },
+    "magnetic_field_covariance": [
+      3.0,
+      3.125,
+      3.25,
+      3.375,
+      3.5,
+      3.625,
+      3.75,
+      3.875,
+      4.0
+    ]
+  }
+}

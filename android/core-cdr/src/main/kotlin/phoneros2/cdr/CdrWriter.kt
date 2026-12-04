@@ -35,6 +35,12 @@ class CdrWriter(initialCapacity: Int = 512) {
         raw(value)
     }
 
+    /** float32[]。 */
+    fun float32Sequence(value: FloatArray) {
+        uint32(value.size.toLong())
+        value.forEach(::float32)
+    }
+
     /** float64[]。 */
     fun float64Sequence(value: DoubleArray) {
         uint32(value.size.toLong())

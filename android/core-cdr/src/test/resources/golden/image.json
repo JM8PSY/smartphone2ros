@@ -1,0 +1,45 @@
+{
+  "ros_type": "sensor_msgs/msg/Image",
+  "key": "0/phone/pixel7a/arcore/depth/sensor_msgs::msg::dds_::Image_/RIHS01_d31d41a9a4c4bc8eae9be757b0beed306564f7526c88ea6a4588fb9582527d47",
+  "node_liveliness": "@ros2_lv/0/55db90e99f0178d11db253311a321f9f/0/0/NN/%/%phone%pixel7a/phone_sensor_node",
+  "liveliness": "@ros2_lv/0/55db90e99f0178d11db253311a321f9f/0/19/MP/%/%phone%pixel7a/phone_sensor_node/%phone%pixel7a%arcore%depth/sensor_msgs::msg::dds_::Image_/RIHS01_d31d41a9a4c4bc8eae9be757b0beed306564f7526c88ea6a4588fb9582527d47/2::,5:,:,:,,",
+  "adv_liveliness": [],
+  "attachment": "0100000000000000341518b4e827ee18106317e7e832e24072dbec2e9c3d31963e",
+  "encoding": "zenoh/bytes",
+  "congestion_control": "DROP",
+  "priority": "DATA",
+  "express": false,
+  "payload": "0001000000f1536515cd5b071b000000706978656c37615f6172636f72655f63616d6572615f6c696e6b00000200000003000000060000003136554331000000060000000c000000000102030405060708090a0b",
+  "padding": [
+    43,
+    63
+  ],
+  "message": {
+    "header": {
+      "stamp": {
+        "sec": 1700000000,
+        "nanosec": 123456789
+      },
+      "frame_id": "pixel7a_arcore_camera_link"
+    },
+    "height": 2,
+    "width": 3,
+    "encoding": "16UC1",
+    "is_bigendian": 0,
+    "step": 6,
+    "data": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11
+    ]
+  }
+}

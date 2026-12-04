@@ -61,6 +61,56 @@ class GoldenTest {
                         it.obj("transform").obj("rotation").toQuaternion())
                 })
             },
+            "magnetic_field" to { m ->
+                MagneticField(m.header(), m.obj("magnetic_field").toVector3(), m.doubles("magnetic_field_covariance"))
+            },
+            "fluid_pressure" to { m -> FluidPressure(m.header(), m.double("fluid_pressure"), m.double("variance")) },
+            "illuminance" to { m -> Illuminance(m.header(), m.double("illuminance"), m.double("variance")) },
+            "twist_with_covariance_stamped" to { m ->
+                TwistWithCovarianceStamped(m.header(), m.obj("twist").toTwistWithCovariance())
+            },
+            "camera_info" to { m ->
+                val roi = m.obj("roi")
+                CameraInfo(
+                    m.header(), m.int("height"), m.int("width"), m.text("distortion_model"),
+                    m.doubles("d"), m.doubles("k"), m.doubles("r"), m.doubles("p"),
+                    m.int("binning_x"), m.int("binning_y"),
+                    RegionOfInterest(
+                        roi.int("x_offset"), roi.int("y_offset"), roi.int("height"), roi.int("width"),
+                        roi.text("do_rectify").toBoolean()))
+            },
+            "battery_state" to { m ->
+                BatteryState(
+                    m.header(), m.float("voltage"), m.float("temperature"), m.float("current"), m.float("charge"),
+                    m.float("capacity"), m.float("design_capacity"), m.float("percentage"),
+                    m.int("power_supply_status"), m.int("power_supply_health"), m.int("power_supply_technology"),
+                    m.text("present").toBoolean(), m.floats("cell_voltage"), m.floats("cell_temperature"),
+                    m.text("location"), m.text("serial_number"))
+            },
+            "diagnostic_array" to { m ->
+                DiagnosticArray(m.header(), m.array("status").map { it.jsonObject }.map { s ->
+                    DiagnosticStatus(
+                        DiagnosticStatus.Level.entries[s.text("level").single().code],
+                        s.text("name"), s.text("message"), s.text("hardware_id"),
+                        s.array("values").map { it.jsonObject }.map { it.text("key") to it.text("value") })
+                })
+            },
+            "u_int8_multi_array" to { m ->
+                UInt8MultiArray(
+                    m.bytes("data"), m.obj("layout").int("data_offset"),
+                    m.obj("layout").array("dim").map { it.jsonObject }
+                        .map { MultiArrayDimension(it.text("label"), it.int("size"), it.int("stride")) })
+            },
+            "pose_stamped" to { m -> PoseStamped(m.header(), m.obj("pose").toPose()) },
+            "odometry" to { m ->
+                Odometry(
+                    m.header(), m.text("child_frame_id"),
+                    m.obj("pose").obj("pose").toPose(), m.obj("pose").doubles("covariance"),
+                    m.obj("twist").toTwistWithCovariance())
+            },
+            "image" to { m ->
+                Image(m.header(), m.int("height"), m.int("width"), m.text("encoding"), m.int("step"), m.bytes("data"))
+            },
         )
 
         @JvmStatic

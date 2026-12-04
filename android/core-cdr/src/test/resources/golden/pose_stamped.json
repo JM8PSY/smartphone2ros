@@ -1,0 +1,36 @@
+{
+  "ros_type": "geometry_msgs/msg/PoseStamped",
+  "key": "0/phone/pixel7a/arcore/pose/geometry_msgs::msg::dds_::PoseStamped_/RIHS01_10f3786d7d40fd2b54367835614bff85d4ad3b5dab62bf8bca0cc232d73b4cd8",
+  "node_liveliness": "@ros2_lv/0/55db90e99f0178d11db253311a321f9f/0/0/NN/%/%phone%pixel7a/phone_sensor_node",
+  "liveliness": "@ros2_lv/0/55db90e99f0178d11db253311a321f9f/0/17/MP/%/%phone%pixel7a/phone_sensor_node/%phone%pixel7a%arcore%pose/geometry_msgs::msg::dds_::PoseStamped_/RIHS01_10f3786d7d40fd2b54367835614bff85d4ad3b5dab62bf8bca0cc232d73b4cd8/2::,5:,:,:,,",
+  "adv_liveliness": [],
+  "attachment": "0100000000000000d0e816b4e827ee1810866c1ad9abb35ab5b663f9f0424f64ef",
+  "encoding": "zenoh/bytes",
+  "congestion_control": "DROP",
+  "priority": "DATA",
+  "express": false,
+  "payload": "0001000000f1536515cd5b0714000000706978656c37615f6172636f72655f6f646f6d00000000000000f83f00000000000004c00000000000000c409a9999999999b93f9a9999999999c9bf333333333333d33fcdccccccccccec3f",
+  "padding": [],
+  "message": {
+    "header": {
+      "stamp": {
+        "sec": 1700000000,
+        "nanosec": 123456789
+      },
+      "frame_id": "pixel7a_arcore_odom"
+    },
+    "pose": {
+      "position": {
+        "x": 1.5,
+        "y": -2.5,
+        "z": 3.5
+      },
+      "orientation": {
+        "x": 0.1,
+        "y": -0.2,
+        "z": 0.3,
+        "w": 0.9
+      }
+    }
+  }
+}

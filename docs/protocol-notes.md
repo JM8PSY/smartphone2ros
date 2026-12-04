@@ -180,10 +180,10 @@ Ubuntuでは、ROS 2の環境を読み込み、`python3 -m venv --system-site-pa
 
 ツールの既知の制限：
 
-- `padding.py` は、NaNを含むメッセージのパディングを見つけられない。BatteryState（Phase 4）のgoldenを取るときは、NaNを使わないか、先に直す
 - `capture_golden.py` の「ルータがすでに動いていないか」の確認はIPv4だけを見る。Windowsで既定の（IPv6だけの）ルータが動いていても気づかない
 - `capture_golden.py` はlistenerの起動を確認しない。起動に失敗すると `listener_subscription.txt` が空になる
-- goldenの種類を増やすときは、`capture_golden.py` の `CASES` と `tests/test_golden.py` の `NAMES` の両方に足す
+- goldenの種類を増やすときは、`golden_node.py` の `MESSAGES`、`capture_golden.py` の `CASES`、Kotlinの `GoldenTest` に足す。
+  `capture_golden.py <名前>` とすれば、その分だけを取れる
 
 この環境だけの問題：
 
