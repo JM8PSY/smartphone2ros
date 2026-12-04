@@ -34,6 +34,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.core.ktx)
+    implementation(libs.zxing.embedded) // QRコードの読み取り。Googleの開発者サービスがない端末でも動く
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.runtime.compose)
     implementation(platform(libs.compose.bom))

@@ -10,6 +10,7 @@ composeBom = "2025.11.01"
 activityCompose = "1.11.0"
 lifecycle = "2.9.4"
 coreKtx = "1.17.0"
+zxingEmbedded = "4.3.0"
 
 [libraries]
 zenoh-jvm = { module = "org.eclipse.zenoh:zenoh-kotlin", version.ref = "zenoh" }
@@ -25,6 +26,7 @@ compose-ui = { module = "androidx.compose.ui:ui" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
+zxing-embedded = { module = "com.journeyapps:zxing-android-embedded", version.ref = "zxingEmbedded" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

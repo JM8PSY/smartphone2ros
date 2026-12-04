@@ -4,7 +4,9 @@ import android.Manifest
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Base64
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -13,14 +15,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import phoneros2.app.Settings as AppSettings
 
 class MainActivity : ComponentActivity() {
     private lateinit var store: SettingsStore
-    private var settings by mutableStateOf(Settings())
+    private var settings by mutableStateOf(AppSettings())
 
     // 拒否されても始める。その権限が要るトピックだけが出なくなる
     private val requestPermissions =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { PhoneService.start(this) }
+
+    private val scanner = registerForActivityResult(ScanContract()) { result ->
+        val text = result.contents ?: return@registerForActivityResult // 読まずに戻った
+        val merged = settings.merge(text)
+        if (merged == null) {
+            Toast.makeText(this, "このアプリの設定のQRコードではありません", Toast.LENGTH_LONG).show()
+        } else {
+            settings = merged // 内容を画面で確かめてから、開始を押してもらう
+        }
+    }
+
+    private val scanOptions = ScanOptions()
+        .setDesiredBarcodeFormats(ScanOptions.QR_CODE).setOrientationLocked(false).setBeepEnabled(false)
+        .setPrompt("PCで作った設定のQRコードを写してください")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,6 +54,8 @@ class MainActivity : ComponentActivity() {
                     settings = settings,
                     status = status,
                     onSettingsChange = { settings = it },
+                    onScan = { scanner.launch(scanOptions) },
+                    onOpenBatterySettings = { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) },
                     onStart = ::start,
                     onStop = { PhoneService.stop(this) })
             }
@@ -50,7 +71,7 @@ class MainActivity : ComponentActivity() {
     private fun applyDebugIntent(intent: Intent) {
         if (!BuildConfig.DEBUG) return
         intent.getStringExtra("settings")?.let { encoded ->
-            settings = checkNotNull(Settings.fromJson(Base64.decode(encoded, Base64.DEFAULT).decodeToString()))
+            settings = checkNotNull(AppSettings.fromJson(Base64.decode(encoded, Base64.DEFAULT).decodeToString()))
             store.save(settings)
         }
         when (intent.getStringExtra("command")) {

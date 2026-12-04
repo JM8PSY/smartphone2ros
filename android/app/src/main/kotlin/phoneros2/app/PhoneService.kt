@@ -19,11 +19,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import phoneros2.ros.LinkState
+import phoneros2.ros.TopicStats
 import kotlin.concurrent.thread
 
 /** 画面を閉じても送信を続けるためのForegroundService。 */
 class PhoneService : Service() {
-    private var runtime: PhoneRuntime? = null
     private lateinit var notifications: NotificationManager
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -103,6 +103,12 @@ class PhoneService : Service() {
 
         private val mutableStatus = MutableStateFlow(ServiceStatus())
         val status: StateFlow<ServiceStatus> = mutableStatus.asStateFlow()
+
+        @Volatile
+        private var runtime: PhoneRuntime? = null
+
+        /** トピックごとの送信数。画面が見えている間だけ、画面から読みに来る。 */
+        fun topicStats(): List<TopicStats> = runtime?.topicStats().orEmpty()
 
         fun start(context: Context) =
             ContextCompat.startForegroundService(context, Intent(context, PhoneService::class.java))

@@ -8,6 +8,7 @@ import phoneros2.cdr.TFMessage
 import phoneros2.ros.LinkState
 import phoneros2.ros.Qos
 import phoneros2.ros.RosLink
+import phoneros2.ros.TopicStats
 import phoneros2.ros.ZenohTransport
 import phoneros2.sensors.BatterySource
 import phoneros2.sensors.CameraOptions
@@ -36,21 +37,28 @@ private fun CameraConfig.toOptions() =
 /** 動いている間だけ存在するもの（接続とセンサ）をまとめて持つ。 */
 class PhoneRuntime(context: Context, settings: Settings, onState: (LinkState) -> Unit) : AutoCloseable {
     private val resources = ArrayDeque<AutoCloseable>()
+    private val link: RosLink
     private val mutableProblems = CopyOnWriteArrayList<String>()
 
     /** 動かせなかったセンサと、その理由。 */
     val problems: List<String> get() = mutableProblems
 
+    fun topicStats(): List<TopicStats> = link.stats()
+
     init {
         keepAwake(context)
         val clock = PhoneClock().also(resources::add)
-        val link = RosLink(
+        link = RosLink(
             settings.effectiveNamespace, NODE_NAME, settings.domainId, clock::nowNanos,
             openTransport = { ZenohTransport.open(settings.router) },
             onState = {
                 Log.i(TAG, "接続: $it")
                 onState(it)
             }).also(resources::add)
+        resources += NetworkWatcher(context) {
+            Log.i(TAG, "ネットワークが替わったので、つなぎ直す")
+            link.reconnect()
+        }
         startSensors(SensorEnvironment(context, link, clock, settings.deviceName, notice = mutableProblems::add), settings)
 
         link.start()
