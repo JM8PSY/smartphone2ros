@@ -1,0 +1,186 @@
+# rmw_zenohの通信仕様（実測メモ）
+
+Phase 0で、本物の `rmw_zenoh_cpp` ノードをキャプチャして確かめた内容をまとめる。
+実例は `android/core-cdr/src/test/resources/golden/` にある。
+
+各項目の根拠を次の印で示す。
+
+- **［実測］** キャプチャで確かめた
+- **［ソース］** rmw_zenoh 0.2.13のソースを読んだだけで、キャプチャでは確かめていない
+
+## 1. バージョン
+
+| もの | バージョン | 備考 |
+|---|---|---|
+| `rmw_zenoh_cpp` | 0.2.13 | 測定環境（RoboStack）とUbuntu 24.04のapt版で同じ |
+| `fastcdr` | 2.2.8 | 同上 |
+| `sensor_msgs`、`std_msgs` | 5.3.8 | 同上 |
+| zenoh（apt版に同梱） | 1.10.1＋修正 | `zenoh_cpp_vendor` がコミットを固定している［ソース］ |
+| zenoh（測定環境のlibzenohc） | 1.10.2 | |
+| Pythonの `eclipse-zenoh` | 1.10.2 | `tools/ros-env/pixi.toml` で固定 |
+| **`org.eclipse.zenoh:zenoh-kotlin-android`** | **1.10.2に決定** | メジャー・マイナーをPC側の1.10に合わせた |
+
+`zenoh-kotlin-android` 1.10.2について、配布物を見て確かめたこと（動作はPhase 1で確かめる）：
+
+- minSdkは30。arm64-v8aとx86_64のネイティブライブラリが入っている
+- `liveliness().declareToken`、`Publisher.put(payload, encoding, attachment)`、`declareAdvancedPublisher` がある
+
+## 2. 接続
+
+- スマホはZenohの**clientモード**でルータ（tcp/7447）につなげばよい［実測：clientモードの偽スマホで確認。8章］
+- PCのルータは `rmw_zenohd`。待ち受けは環境変数 `ZENOH_CONFIG_OVERRIDE` で変えられる［実測］
+
+## 3. データのキー ［実測］
+
+```
+<domain_id>/<トピック名（先頭の/を除く）>/<型名>/<型ハッシュ>
+```
+
+例：
+
+```
+0/phone/pixel7a/imu/data/sensor_msgs::msg::dds_::Imu_/RIHS01_7d9a00ff131080897a5ec7e26e315954b8eae3353c3f995c55faf71574000b5b
+```
+
+- トピック名の中の `/` はそのまま（livelinessと違い、`%` に置き換えない）
+- 型名は `<パッケージ>::msg::dds_::<型>_`
+- 型ハッシュは `share/<パッケージ>/msg/<型>.json` の `type_hashes` のうち、`type_name` が自分の型のもの。
+  同じ配列に、入れ子になっている型のハッシュも並んでいるので注意
+
+## 4. liveliness token ［実測］
+
+ペイロードもattachmentも空で、キーだけに意味がある。
+
+ノード（9要素）：
+
+```
+@ros2_lv/<domain_id>/<session_id>/<node_id>/<node_id>/NN/<enclave>/<namespace>/<node_name>
+@ros2_lv/0/33059d68bf74b354e1b45e0dc8380d65/0/0/NN/%/%phone%pixel7a/phone_sensor_node
+```
+
+Publisher（MP）とSubscription（MS）（13要素）：
+
+```
+@ros2_lv/<domain_id>/<session_id>/<node_id>/<entity_id>/<MP|MS>/<enclave>/<namespace>/<node_name>/<トピック名>/<型名>/<型ハッシュ>/<qos>
+@ros2_lv/0/33059d68bf74b354e1b45e0dc8380d65/0/5/MP/%/%phone%pixel7a/phone_sensor_node/%phone%pixel7a%imu%data/sensor_msgs::msg::dds_::Imu_/RIHS01_7d9a…0b5b/2::,5:,:,:,,
+```
+
+- `session_id` はZenohのセッションID（ZID）の文字列表現。**先頭のゼロが詰められるので、32桁とは限らない**
+  （31桁のZIDでもROS 2側に正しく認識された）。桁をそろえず、ライブラリの `toString()` をそのまま使う
+- `node_id` と `entity_id` は10進数。本物のノードはセッション内で1つの通し番号を使い、ノード自身は0だった。
+  連番である必要はなく、同じセッションの中で重ならなければよい
+- enclaveは既定で `%`（`/` を置き換えたもの）
+- 名前空間とトピック名の `/` は `%` に置き換える。先頭の `/` も `%` になる。
+  ルート名前空間は `%`。ノード名には `/` が付かない
+- セッションを閉じるかtokenを取り消すと、`ros2 node list` から消える
+
+### QoS文字列 ［実測］
+
+```
+<信頼性>:<耐久性>:<履歴>,<深さ>:<deadline秒>,<deadlineナノ秒>:<lifespan秒>,<lifespanナノ秒>:<liveliness>,<lease秒>,<leaseナノ秒>
+```
+
+**rmw_zenohの既定値と同じ項目は空にする。** 既定値は、RELIABLE、VOLATILE、KEEP_LAST、深さ42、期限はすべて無限［ソース］。
+
+| QoS | 文字列 | キャプチャ元 |
+|---|---|---|
+| 既定（深さ10） | `::,10:,:,:,,` | golden `string`、`header` |
+| SensorData（BEST_EFFORT、深さ5） | `2::,5:,:,:,,` | golden `imu`、`nav_sat_fix`、`compressed_image` |
+| `/tf_static` 用（RELIABLE、TRANSIENT_LOCAL、深さ1） | `:1:,1:,:,:,,` | golden `tf_static` |
+| demo_nodes_cppのtalker（深さ7） | `::,7:,:,:,,` | golden `talker_string` |
+
+スマホが使うのは上の3種類なので、Kotlin側はこの文字列を定数で持てば足りる。
+
+## 5. attachment ［実測］
+
+publishごとに付ける。長さは必ず33バイト。
+
+| 位置 | 長さ | 内容 |
+|---|---|---|
+| 0 | 8 | シーケンス番号（int64、LE）。Publisherごとに1から始まり、1ずつ増える |
+| 8 | 8 | 送信時刻（int64、LE）。UNIXエポックからのナノ秒。`header.stamp` とは別物 |
+| 16 | 1 | GIDの長さ。必ず `0x10` |
+| 17 | 16 | GID |
+
+例（talkerの1通目）：`0100000000000000 0c6fbf41b819ee18 10 bf7592771e0958b7cf738733eeddf848`
+
+### GIDの作り方 ［実測］
+
+**自分のMP tokenのキー文字列全体（UTF-8）をXXH3-128（シード0）でハッシュし、下位64bit、上位64bitの順に、それぞれリトルエンディアンで並べた16バイト。**
+
+- PLAN.mdにはGIDの作り方が書かれていなかった。ソースで見つけ、キャプチャした全サンプルで一致を確かめた
+- XXH3はデータの長さで計算方法が変わる（129〜240バイトと241バイト以上など）。
+  スマホのtokenは両方にまたがるので、Kotlin側は両方に対応させる。goldenにも両方が入っている
+- xxhashの標準的な表記（ビッグエンディアンの16進）とはバイト順が逆になる
+
+## 6. ペイロード（CDR）［実測］
+
+- 先頭4バイトは `00 01 00 00`（CDR、リトルエンディアン）
+- アラインメントは**この4バイトの直後を0として**数える。型のサイズ（1、2、4、8）に合わせる
+- 文字列：長さ（uint32、**終端のNULを含む**）＋UTF-8のバイト列＋`00`
+- 可変長配列：要素数（uint32）＋要素。固定長配列（共分散の `float64[9]` など）に要素数は付かない
+- 入れ子の構造体に区切りはなく、中身がそのまま続く。末尾にも詰め物は付かない
+- Zenoh側の属性：encodingは `zenoh/bytes`、congestion controlはDROP、priorityはDATA、expressはfalse
+
+### パディングの中身は不定 ［実測］
+
+**本物のrmw_zenohは、アラインメントの詰め物を初期化しない。** 同じImuを送り続けても、`frame_id` の後の3バイトは
+`6f6e65`、`6c696e`、`000000` のように毎回変わった。受信側はこの部分を読み飛ばす。
+
+そのためgoldenの `payload` は、**パディングだけをゼロに揃えてある**（それ以外はキャプチャしたまま）。
+揃えた位置は `padding` にペイロード先頭からの位置で書いてある。
+Kotlin側はパディングをゼロで埋めれば、goldenとバイト単位で一致する。
+
+## 7. Zenohの宣言方法
+
+- 信頼性はPublisherの宣言時に、QoSに合わせてRELIABLEかBEST_EFFORTを指定する［ソース］
+- congestion controlは、RELIABLEかつKEEP_ALLのときだけBLOCKになる。スマホはKEEP_ALLを使わないので、常にDROPでよい［ソース］
+- **TRANSIENT_LOCAL（`/tf_static`）は、通常のPublisherでは動かない。AdvancedPublisherが要る（Phase 3）**［実測］
+  - 設定は、cache（最大数はQoSの深さ）、publisher detection、sample miss detection（sporadic heartbeat）［ソース］
+  - 送信を1回だけにして後から購読したところ、AdvancedPublisherでは届き、通常のPublisherでは届かなかった
+  - `<データのキー>/@adv/pub/<ZID>/<番号>/_` というtokenが増えるが、これはZenohが自動で出す。自分で作る必要はない
+- `@` で始まる要素は `**` に一致しない。`@ros2_lv/**` や `**/@adv/**` は個別に購読する
+
+## 8. 仕様メモの検証
+
+1. **golden**：メッセージの値から独立に組んだCDRと、バイト単位で一致する（`tools/sniff/tests/test_golden.py`）。
+   GID、データのキー、tokenの間にも矛盾がない
+2. **偽スマホ**：ROSを使わず、この文書の内容だけで組んだPythonのZenohクライアントを、IPv4のclientモードでルータにつないだ。
+   本物の `ros2` コマンドで次のことを確かめた（使い捨てのスクリプトなので、リポジトリには入れていない）
+   - `ros2 node list` に `/phone/pixel7a/phone_sensor_node` が出て、終了すると消える
+   - `ros2 topic list -t` の型と、`ros2 topic info -v` の型ハッシュとQoSが正しい
+   - `ros2 topic echo` で、String（日本語）、Imu、NavSatFix、CompressedImage、`/tf_static` が読める
+
+まだ確かめていないこと：Kotlinライブラリでの動作、実機、IPv4のLAN越しの接続、Ubuntu上のROS 2との通信。
+
+## 9. 測定環境と注意点
+
+CLAUDE.mdの前提はUbuntu 24.04だが、Phase 0はWindows 11で行った（このPCではWSLが壊れていて使えなかった）。
+RoboStackのwin-64版ROS 2 Jazzyを、pixiで `tools/ros-env` に入れている。
+
+```bash
+# リポジトリの直下で、Git Bashから実行する。pixiはPATHに入れていない
+rosenv() { ~/.pixi/bin/pixi.exe run --manifest-path tools/ros-env/pixi.toml "$@"; }
+
+rosenv python tools/sniff/sniff.py --out capture.jsonl   # ダンプ（ルータは別に起動しておく）
+rosenv python tools/sniff/capture_golden.py              # goldenの作り直し（ルータも自動で起動する）
+rosenv python tools/typehash/generate.py                 # TypeHashes.ktの生成
+rosenv python -m pytest                                  # tools/ のテスト
+```
+
+Ubuntuでは、ROS 2の環境を読み込んだうえで `pip install eclipse-zenoh==1.10.2 xxhash` を入れれば、同じスクリプトが動く想定（未確認）。
+
+この環境だけの問題：
+
+- **既定のルータはIPv4の接続を受けない。** 既定の待ち受け `tcp/[::]:7447` が、WindowsではIPv6専用になる。
+  スマホからIPv4でつなぐには、次のように起動する（LANに公開されるので、信頼できるネットワークでだけ使う）
+
+  ```bash
+  ZENOH_CONFIG_OVERRIDE='listen/endpoints=["tcp/[::]:7447","tcp/0.0.0.0:7447"]' rosenv ros2 run rmw_zenoh_cpp rmw_zenohd
+  ```
+
+  この起動方法で、PC自身からはIPv4とIPv6の両方でつながることを確かめた。LAN上の別の機器からは未確認で、
+  Windowsファイアウォールの許可が要る可能性がある
+- **rclpyは、トピック名やサービス名が約48文字以上だとクラッシュする。** Fast DDSでも起きるので、rmw_zenohの問題ではない。
+  C++のノードでは起きない。PLAN.mdの既定の名前（最長42文字）なら収まる
+- `ros2` コマンドは `--no-daemon` を付けて使う。デーモンが起動すると、出力をつないだ親プロセスが終わらなくなることがある
