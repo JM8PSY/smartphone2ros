@@ -2,3 +2,11 @@
 .pixi/
 __pycache__/
 .pytest_cache/
+
+# Android
+.gradle/
+.kotlin/
+build/
+local.properties
+*.apk
+*.hprof
