@@ -22,7 +22,9 @@ Phase 0で、本物の `rmw_zenoh_cpp` ノードをキャプチャして確か�
 
 `zenoh-kotlin-android` 1.10.2について、配布物を見て確かめたこと（動作はPhase 1で確かめた）：
 
-- minSdkは30。arm64-v8aとx86_64のネイティブライブラリが入っている
+- 配布物のminSdkは30だが、**実際にはAndroid 13（API 33）が要る**。API 31のエミュレータでは、接続した瞬間に
+  `java.lang.ref.Cleaner` が見つからずに落ちた（Cleanerは、Androidではこのバージョンから入ったクラス）。アプリのminSdkは33にした
+- arm64-v8aとx86_64のネイティブライブラリが入っている
 - `liveliness().declareToken`、`Publisher.put(payload, encoding, attachment)`、`declareAdvancedPublisher` がある
 
 ## 2. 接続

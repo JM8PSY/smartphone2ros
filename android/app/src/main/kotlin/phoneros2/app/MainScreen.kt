@@ -43,11 +43,7 @@ import java.util.Locale
 @Composable
 fun PhoneTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val colors = when {
-        android.os.Build.VERSION.SDK_INT < 31 -> MaterialTheme.colorScheme
-        isSystemInDarkTheme() -> dynamicDarkColorScheme(context)
-        else -> dynamicLightColorScheme(context)
-    }
+    val colors = if (isSystemInDarkTheme()) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     MaterialTheme(colorScheme = colors, content = content)
 }
 

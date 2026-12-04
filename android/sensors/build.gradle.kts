@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "phoneros2.sensors"
     compileSdk = 36
-    defaultConfig.minSdk = 30
+    defaultConfig.minSdk = 33
     testOptions.unitTests.all { it.useJUnitPlatform() }
 }
 

@@ -99,17 +99,8 @@ private fun avalanche(value: Long): Long {
     return h xor (h ushr 32)
 }
 
-/** 符号なし64bit同士の積（128bit）の、上位と下位のXOR。Math.multiplyHighはAPI 31以降なので使わない。 */
+/** 符号なし64bit同士の積（128bit）の、上位と下位のXOR。multiplyHighは符号付きなので、負のときの分を足し戻す。 */
 private fun foldedMultiply(a: Long, b: Long): Long {
-    val mask = 0xFFFFFFFFL
-    val aLow = a and mask
-    val aHigh = a ushr 32
-    val bLow = b and mask
-    val bHigh = b ushr 32
-    val lowLow = aLow * bLow
-    val highLow = aHigh * bLow
-    val lowHigh = aLow * bHigh
-    val cross = (lowLow ushr 32) + (highLow and mask) + lowHigh
-    val high = (highLow ushr 32) + (cross ushr 32) + aHigh * bHigh
+    val high = Math.multiplyHigh(a, b) + ((a shr 63) and b) + ((b shr 63) and a)
     return high xor (a * b)
 }

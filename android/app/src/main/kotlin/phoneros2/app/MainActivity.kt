@@ -2,7 +2,6 @@ package phoneros2.app
 
 import android.Manifest
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Base64
@@ -86,12 +85,12 @@ class MainActivity : ComponentActivity() {
         store.save(settings)
         if (settings.arcore.enabled && !ensureArCoreInstalled()) return
         requestPermissions.launch(buildList {
-            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+            add(Manifest.permission.POST_NOTIFICATIONS)
             if (settings.gnss.enabled || settings.ble.enabled || settings.wifi.enabled) {
                 add(Manifest.permission.ACCESS_FINE_LOCATION)
-                add(Manifest.permission.ACCESS_COARSE_LOCATION) // Android 12以降は、正確な位置と一緒に求める決まり
+                add(Manifest.permission.ACCESS_COARSE_LOCATION) // 正確な位置と一緒に求める決まり
             }
-            if (settings.ble.enabled && Build.VERSION.SDK_INT >= 31) add(Manifest.permission.BLUETOOTH_SCAN)
+            if (settings.ble.enabled) add(Manifest.permission.BLUETOOTH_SCAN)
             if (settings.camera.enabled || settings.arcore.enabled) add(Manifest.permission.CAMERA)
         }.toTypedArray())
     }

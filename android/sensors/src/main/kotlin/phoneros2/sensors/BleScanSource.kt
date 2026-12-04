@@ -8,7 +8,6 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
-import android.os.Build
 import android.os.ParcelUuid
 import android.os.SystemClock
 import android.util.Log
@@ -24,7 +23,7 @@ import phoneros2.cdr.Time
 @SuppressLint("MissingPermission") // 最初に確かめている
 class BleScanSource(private val env: SensorEnvironment, rateHz: Double) : AutoCloseable {
     init {
-        if (Build.VERSION.SDK_INT >= 31) env.requirePermission(Manifest.permission.BLUETOOTH_SCAN, "BLE")
+        env.requirePermission(Manifest.permission.BLUETOOTH_SCAN, "BLE")
         env.requirePermission(Manifest.permission.ACCESS_FINE_LOCATION, "BLE")
     }
 

@@ -10,7 +10,8 @@ android {
     compileSdk = 36
     defaultConfig {
         applicationId = "phoneros2.app"
-        minSdk = 30
+        // zenoh-kotlin-androidが使うjava.lang.ref.Cleanerは、Android 13（API 33）から（docs/protocol-notes.md 1章）
+        minSdk = 33
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"

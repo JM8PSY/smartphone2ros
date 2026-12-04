@@ -3,9 +3,7 @@ package phoneros2.sensors
 import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
-import android.os.Build
 import android.os.VibrationEffect
-import android.os.Vibrator
 import android.os.VibratorManager
 import android.speech.tts.TextToSpeech
 import android.util.Log
@@ -26,12 +24,7 @@ class CommandSource(
     env: SensorEnvironment, private val camera: CameraControl?, private val onDisplay: (String) -> Unit,
 ) : AutoCloseable {
     private val cameras = env.context.getSystemService(CameraManager::class.java)
-    private val vibrator: Vibrator = if (Build.VERSION.SDK_INT >= 31) {
-        env.context.getSystemService(VibratorManager::class.java).defaultVibrator
-    } else {
-        @Suppress("DEPRECATION")
-        env.context.getSystemService(Vibrator::class.java)
-    }
+    private val vibrator = env.context.getSystemService(VibratorManager::class.java).defaultVibrator
     private val speech = TextToSpeech(env.context) { status ->
         if (status != TextToSpeech.SUCCESS) env.notice("読み上げ：この端末では使えません")
     }
