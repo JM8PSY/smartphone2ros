@@ -26,3 +26,12 @@ sourceSets.test {
 tasks.test {
     useJUnitPlatform()
 }
+
+/** tools/interop が DesktopPhone を java コマンドで動かすためのクラスパスを書き出す。 */
+tasks.register("writeDesktopClasspath") {
+    val classpath = sourceSets.test.get().runtimeClasspath
+    val output = layout.buildDirectory.file("desktop-classpath.txt")
+    inputs.files(classpath)
+    outputs.file(output)
+    doLast { output.get().asFile.writeText(classpath.asPath) }
+}

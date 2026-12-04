@@ -1,0 +1,80 @@
+"""KotlinのノードがPCの本物のROS 2から「普通のノード」に見えることを確かめる。
+
+    pixi run python -m pytest tools/interop    （JAVA_HOMEが要る）
+"""
+import time
+
+import rclpy
+from conftest import ros2, wait_until
+from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
+from sensor_msgs.msg import Imu
+from std_msgs.msg import String
+from tf2_msgs.msg import TFMessage
+
+NODE = "/phone/desktop/phone_sensor_node"
+
+
+def receive(node, msg_type, topic, qos, count=1, timeout=10.0):
+    received = []
+    subscription = node.create_subscription(msg_type, topic, lambda m: received.append((time.time(), m)), qos)
+    deadline = time.monotonic() + timeout
+    while len(received) < count and time.monotonic() < deadline:
+        rclpy.spin_once(node, timeout_sec=0.1)
+    node.destroy_subscription(subscription)
+    assert len(received) >= count, f"{topic}: {timeout}秒で{len(received)}件しか届かなかった"
+    return received
+
+
+def node_names(node):
+    rclpy.spin_once(node, timeout_sec=0)
+    return [f"{ns.rstrip('/')}/{name}" for name, ns in node.get_node_names_and_namespaces()]
+
+
+def test_ros2_cli_sees_an_ordinary_node(phone):
+    assert NODE in ros2("node", "list", "--no-daemon", "--spin-time", "3").splitlines()
+    topics = ros2("topic", "list", "-t", "--no-daemon", "--spin-time", "3").splitlines()
+    assert "/phone/desktop/chatter [std_msgs/msg/String]" in topics
+    assert "/phone/desktop/imu/data [sensor_msgs/msg/Imu]" in topics
+    assert "/tf_static [tf2_msgs/msg/TFMessage]" in topics
+
+
+def test_messages_arrive_with_their_values(phone, ros_node):
+    _, message = receive(ros_node, String, "/phone/desktop/chatter", 10)[0]
+    assert message.data.startswith("こんにちは ")
+    _, imu = receive(ros_node, Imu, "/phone/desktop/imu/data", qos_profile_sensor_data)[0]
+    assert (imu.header.frame_id, imu.linear_acceleration.z) == ("desktop_imu_link", 9.8)
+    assert list(imu.orientation_covariance) == [float(i) for i in range(9)]
+
+
+def test_imu_keeps_200hz(phone, ros_node):
+    received = receive(ros_node, Imu, "/phone/desktop/imu/data", qos_profile_sensor_data, count=600)
+    rate = 599 / (received[-1][0] - received[0][0])
+    assert 190 < rate < 210
+
+
+def test_late_subscriber_still_gets_the_static_transform(phone, ros_node):
+    qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+    _, message = receive(ros_node, TFMessage, "/tf_static", qos)[0]
+    assert message.transforms[0].child_frame_id == "desktop_imu_link"
+
+
+def test_node_disappears_when_the_app_is_closed(phone, ros_node):
+    wait_until(lambda: NODE in node_names(ros_node), 10, "ノードが見える")
+    phone.close()
+    wait_until(lambda: NODE not in node_names(ros_node), 5, "ノードが消える")
+
+
+def test_node_disappears_when_the_app_is_killed(phone, ros_node):
+    wait_until(lambda: NODE in node_names(ros_node), 10, "ノードが見える")
+    phone.kill()
+    wait_until(lambda: NODE not in node_names(ros_node), 15, "ノードが消える")
+
+
+def test_phone_comes_back_after_the_router_restarts(phone, router):
+    router.stop()
+    time.sleep(3)
+    router.start()
+
+    def visible():
+        return NODE in ros2("node", "list", "--no-daemon", "--spin-time", "2").splitlines()
+    wait_until(visible, 30, "ルータの再起動後にノードが戻る")
