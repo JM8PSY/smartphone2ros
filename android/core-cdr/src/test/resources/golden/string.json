@@ -1,0 +1,17 @@
+{
+  "ros_type": "std_msgs/msg/String",
+  "key": "0/phone/pixel7a/chatter/std_msgs::msg::dds_::String_/RIHS01_df668c740482bbd48fb39d76a70dfd4bd59db1288021743503259e948f6b1a18",
+  "node_liveliness": "@ros2_lv/0/33059d68bf74b354e1b45e0dc8380d65/0/0/NN/%/%phone%pixel7a/phone_sensor_node",
+  "liveliness": "@ros2_lv/0/33059d68bf74b354e1b45e0dc8380d65/0/3/MP/%/%phone%pixel7a/phone_sensor_node/%phone%pixel7a%chatter/std_msgs::msg::dds_::String_/RIHS01_df668c740482bbd48fb39d76a70dfd4bd59db1288021743503259e948f6b1a18/::,10:,:,:,,",
+  "adv_liveliness": [],
+  "attachment": "0100000000000000fcdd09ad481aee18103f0347f42fb3e195619e6c6f3f3e7099",
+  "encoding": "zenoh/bytes",
+  "congestion_control": "DROP",
+  "priority": "DATA",
+  "express": false,
+  "payload": "0001000018000000e38193e38293e381abe381a1e381af20706978656c376100",
+  "padding": [],
+  "message": {
+    "data": "こんにちは pixel7a"
+  }
+}

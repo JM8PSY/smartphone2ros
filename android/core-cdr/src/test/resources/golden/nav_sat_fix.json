@@ -1,0 +1,47 @@
+{
+  "ros_type": "sensor_msgs/msg/NavSatFix",
+  "key": "0/phone/pixel7a/gnss/fix/sensor_msgs::msg::dds_::NavSatFix_/RIHS01_62223ab3fe210a15976021da7afddc9e200dc9ec75231c1b6a557fc598a65404",
+  "node_liveliness": "@ros2_lv/0/33059d68bf74b354e1b45e0dc8380d65/0/0/NN/%/%phone%pixel7a/phone_sensor_node",
+  "liveliness": "@ros2_lv/0/33059d68bf74b354e1b45e0dc8380d65/0/6/MP/%/%phone%pixel7a/phone_sensor_node/%phone%pixel7a%gnss%fix/sensor_msgs::msg::dds_::NavSatFix_/RIHS01_62223ab3fe210a15976021da7afddc9e200dc9ec75231c1b6a557fc598a65404/2::,5:,:,:,,",
+  "adv_liveliness": [],
+  "attachment": "010000000000000098800cad481aee1810284f380033aaa6c3b9e50ab376e319e8",
+  "encoding": "zenoh/bytes",
+  "congestion_control": "DROP",
+  "priority": "DATA",
+  "express": false,
+  "payload": "0001000000f1536515cd5b070d000000706978656c37615f676e73730001090000000000ce6dc2bd32d74140355eba498c786140000000000040454000000000000000400000000000000140000000000000024000000000000003400000000000000440000000000000054000000000000006400000000000000740000000000000084002",
+  "padding": [
+    32,
+    33,
+    34,
+    35
+  ],
+  "message": {
+    "header": {
+      "stamp": {
+        "sec": 1700000000,
+        "nanosec": 123456789
+      },
+      "frame_id": "pixel7a_gnss"
+    },
+    "status": {
+      "status": 1,
+      "service": 9
+    },
+    "latitude": 35.681236,
+    "longitude": 139.767125,
+    "altitude": 42.5,
+    "position_covariance": [
+      2.0,
+      2.125,
+      2.25,
+      2.375,
+      2.5,
+      2.625,
+      2.75,
+      2.875,
+      3.0
+    ],
+    "position_covariance_type": 2
+  }
+}

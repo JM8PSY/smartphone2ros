@@ -1,0 +1,76 @@
+{
+  "ros_type": "sensor_msgs/msg/Imu",
+  "key": "0/phone/pixel7a/imu/data/sensor_msgs::msg::dds_::Imu_/RIHS01_7d9a00ff131080897a5ec7e26e315954b8eae3353c3f995c55faf71574000b5b",
+  "node_liveliness": "@ros2_lv/0/33059d68bf74b354e1b45e0dc8380d65/0/0/NN/%/%phone%pixel7a/phone_sensor_node",
+  "liveliness": "@ros2_lv/0/33059d68bf74b354e1b45e0dc8380d65/0/5/MP/%/%phone%pixel7a/phone_sensor_node/%phone%pixel7a%imu%data/sensor_msgs::msg::dds_::Imu_/RIHS01_7d9a00ff131080897a5ec7e26e315954b8eae3353c3f995c55faf71574000b5b/2::,5:,:,:,,",
+  "adv_liveliness": [],
+  "attachment": "0100000000000000f0ec0bad481aee18108b108b46d5b475c8be9fbf8bde515e6b",
+  "encoding": "zenoh/bytes",
+  "congestion_control": "DROP",
+  "priority": "DATA",
+  "express": false,
+  "payload": "0001000000f1536515cd5b0711000000706978656c37615f696d755f6c696e6b000000009a9999999999b93f9a9999999999c9bf333333333333d33fcdccccccccccec3f000000000000f03f000000000000f23f000000000000f43f000000000000f63f000000000000f83f000000000000fa3f000000000000fc3f000000000000fe3f00000000000000407b14ae47e17a843f7b14ae47e17a94bfb81e85eb51b89e3f0000000000002440000000000040244000000000008024400000000000c024400000000000002540000000000040254000000000008025400000000000c025400000000000002640000000000000e03f000000000000d0bf05a3923a019d2340000000000000594000000000000859400000000000105940000000000018594000000000002059400000000000285940000000000030594000000000003859400000000000405940",
+  "padding": [
+    33,
+    34,
+    35
+  ],
+  "message": {
+    "header": {
+      "stamp": {
+        "sec": 1700000000,
+        "nanosec": 123456789
+      },
+      "frame_id": "pixel7a_imu_link"
+    },
+    "orientation": {
+      "x": 0.1,
+      "y": -0.2,
+      "z": 0.3,
+      "w": 0.9
+    },
+    "orientation_covariance": [
+      1.0,
+      1.125,
+      1.25,
+      1.375,
+      1.5,
+      1.625,
+      1.75,
+      1.875,
+      2.0
+    ],
+    "angular_velocity": {
+      "x": 0.01,
+      "y": -0.02,
+      "z": 0.03
+    },
+    "angular_velocity_covariance": [
+      10.0,
+      10.125,
+      10.25,
+      10.375,
+      10.5,
+      10.625,
+      10.75,
+      10.875,
+      11.0
+    ],
+    "linear_acceleration": {
+      "x": 0.5,
+      "y": -0.25,
+      "z": 9.80665
+    },
+    "linear_acceleration_covariance": [
+      100.0,
+      100.125,
+      100.25,
+      100.375,
+      100.5,
+      100.625,
+      100.75,
+      100.875,
+      101.0
+    ]
+  }
+}
