@@ -26,6 +26,7 @@ Androidスマホを、ROS 2のセンサノードにするアプリです。PCか
 ```bash
 sudo apt install ros-jazzy-rmw-zenoh-cpp
 export RMW_IMPLEMENTATION=rmw_zenoh_cpp        # 使うすべての端末で設定する
+ros2 daemon stop                               # 別のRMWで起動済みのデーモンが残っていると、ノードが見えない
 
 cd ros2_ws
 rosdep install --from-paths src --ignore-src -y
@@ -37,7 +38,7 @@ ros2 launch phone_sensor_bringup router.launch.py
 Windowsでは、代わりに [tools/ros-env](tools/ros-env/pixi.toml) のpixi環境を使います（[手順](#windowsで使う)）。
 
 > Zenohルータには、認証も暗号化もありません。信頼できるネットワークか、Tailscaleなどの中で使ってください。
-> `listen:=tcp/<Tailscaleのアドレス>:7447` を付けると、そのアドレスだけで待ちます。
+> `listen:=tcp/<Tailscaleのアドレス>:7447` を付けると、LANからは受けず、Tailscaleの中とこのPCからだけ受けます。
 
 ### 2. アプリを入れる
 
@@ -45,8 +46,10 @@ Windowsでは、代わりに [tools/ros-env](tools/ros-env/pixi.toml) のpixi環
 
 ```bash
 cd android
-./gradlew :app:installDebug
+./gradlew :app:installRelease
 ```
+
+開発や自動試験に使う `installDebug` には、adbから設定を渡して動かす入口が入っています。
 
 ### 3. つなぐ
 
@@ -73,8 +76,8 @@ ros2 launch phone_sensor_bringup phones.launch.py devices:=pixel7a router:=false
 | 症状 | 見るところ |
 |---|---|
 | 「ルータにつながりません」 | PCとスマホが同じネットワークにいるか。PCのファイアウォールがTCP 7447を通すか。ルータが動いているか |
-| ノードは見えるが、値が届かない | PC側の端末で `RMW_IMPLEMENTATION=rmw_zenoh_cpp` を設定したか。`ROS_DOMAIN_ID` とアプリのdomain IDが同じか |
-| LANを使えない | USBでつないで `python tools/device/phonectl.py start --usb`（デバッグビルド）。adb経由でルータにつながる |
+| アプリは「接続済み」なのに、PCでノードが見えない | その端末で `RMW_IMPLEMENTATION=rmw_zenoh_cpp` を設定したか。`ros2 daemon stop` をしたか。`ROS_DOMAIN_ID` とアプリのdomain IDが同じか |
+| LANを使えない | デバッグビルドを入れ、USBでつないで `python3 tools/device/phonectl.py start --usb`。adb経由でルータにつながる |
 | 長く動かすと止まる | アプリの画面から「電池の最適化の設定」を開き、対象から外す |
 | `camera_info` のKが0 | 端末に校正値がない。[校正の手順](docs/checklists/phase3.md#カメラの校正) で作って読み込ませる |
 | Wi-Fiスキャンが遅い | Androidの制限（2分に4回）。開発者向けオプションの「Wi-Fiスキャン スロットリング」を切る |
@@ -115,8 +118,8 @@ tools/device        adbでアプリを動かす
 
 ```bash
 (cd android && ./gradlew :core-cdr:test :core-ros:test :sensors:testDebugUnitTest :app:testDebugUnitTest)
-python -m pytest                 # tools/ と ros2_ws。ROS 2の環境で、ビルドしたros2_wsを読み込んでから
-python -m pytest tools/interop   # JAVA_HOMEが要る
+python3 -m pytest                 # tools/ と ros2_ws。ROS 2の環境で、ビルドしたros2_wsを読み込んでから
+python3 -m pytest tools/interop   # JAVA_HOMEが要る
 ```
 
 メッセージの型を足すときは、必ず `tools/sniff` で本物のノードからgoldenを取ってください。

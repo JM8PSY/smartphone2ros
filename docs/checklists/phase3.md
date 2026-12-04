@@ -8,7 +8,7 @@
 - [ ] **15Hz以上**
 
   ```bash
-  python tools/device/phonectl.py start --usb --set deviceName=pixel7a --set 'camera={"rateHz":30}'
+  python3 tools/device/phonectl.py start --usb --set deviceName=pixel7a --set 'camera={"rateHz":30}'
   ros2 run phone_sensor_bringup measure -n /phone/pixel7a -d 60 --adb <端末番号> --expect "camera/image_raw/compressed>=15"
   ```
 
@@ -21,7 +21,9 @@
   端末を横向き（カメラが上）に持つと、画像が正立する。結果：
 
 - [ ] **camera_infoの値**：`ros2 topic echo --once /phone/pixel7a/camera/camera_info` で、Kの `fx`（1番目）と `cx`（3番目）を見る。
-  `cx` は幅の半分に近く、`2*atan(幅/2/fx)` がレンズの水平画角に近ければよい。Kが0なら、下の校正をする。結果：
+  `cx` は幅の半分に近いこと。`fx` は、測った値と比べる：幅の分かる物（A4の紙の長辺なら0.297m）を、カメラから1mの所に
+  画像の中央で正面向きに置き、写った幅の画素数を数える。`fx ≒ 画素数 x 1.0 / 0.297` から1割以内ならよい。
+  合わなければ、またはKが0なら、下の校正をする。結果：
 
 ## カメラの校正
 
@@ -37,7 +39,7 @@
    ros2 run camera_calibration cameracalibrator --size 8x6 --square 0.025 --no-service-check --ros-args -r image:=/calib/image
    ```
 
-   超広角は、`--fisheye-...` ではなく、既定の `plumb_bob` か `-k 3` から試す
+   超広角でも、まず既定の `plumb_bob` で試す。周辺が合わなければ `-k 3` を付ける
 3. ボードを動かして、X、Y、Size、Skewがすべて緑になったら「CALIBRATE」、次に「SAVE」。`/tmp/calibrationdata.tar.gz` に `ost.yaml` が入る
 4. アプリに読み込ませる
 

@@ -19,6 +19,9 @@
 - [ ] **深度**：`ros2 topic hz /phone/pixel7a/arcore/depth` が5Hz以上。端末を少し動かしてから、1m先の壁に向け、
   画像の中央の値（ミリメートル）が1000に近い。結果：
 
+- [ ] **深度の内部パラメータ**：`depth_image_proc` の `point_cloud_xyz` で、`arcore/depth` と `arcore/camera_info` を点群にし、
+  幅の分かる箱を写す。rvizで測った幅と高さが、実物と1割以内で合う（深度画像とカメラ画像の縦横比が違う端末での確認）。結果：
+
 - [ ] **ARCoreを使っている間も、`camera/image_raw/compressed` が届く**（レンズはメインになる）。結果：
 
 - [ ] **BLE**：設定で「BLEスキャン」をONにする。`ros2 topic echo /phone/pixel7a/ble/scan` に周りの機器が出て、

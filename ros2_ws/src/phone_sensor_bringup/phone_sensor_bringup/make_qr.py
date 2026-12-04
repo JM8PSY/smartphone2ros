@@ -22,7 +22,10 @@ import yaml
 def local_address() -> str:
     """外に出るときに使うアドレス。UDPなので、実際には何も送らない。"""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        s.connect(("192.0.2.1", 9))
+        try:
+            s.connect(("192.0.2.1", 9))
+        except OSError as e:  # 外につながっていないLANなど
+            raise SystemExit("このPCのアドレスを決められない。--router tcp/<アドレス>:7447 を付ける") from e
         return s.getsockname()[0]
 
 

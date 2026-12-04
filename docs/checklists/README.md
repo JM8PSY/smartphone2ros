@@ -16,9 +16,10 @@
 
    ```bash
    (cd android && ./gradlew :app:assembleDebug)
-   python tools/device/phonectl.py install
-   python tools/device/phonectl.py start --usb --set deviceName=pixel7a
+   python3 tools/device/phonectl.py install
+   python3 tools/device/phonectl.py start --usb --set deviceName=pixel7a
    ```
 
+`phonectl.py start` は、書いた項目だけを変えて始め直す（動いていれば、止めてから）。
 `phonectl.py` と `measure --adb` は、端末が複数あるときに番号（`adb devices` の左の列）で選ぶ。
-Windowsでは、`ros2 ...` を `pixi run --manifest-path tools/ros-env/pixi.toml tools\ros-env\ws.bat ros2 ...` と読み替える。
+Windowsでは、`python3` を `python` に、`ros2 ...` を `pixi run --manifest-path tools/ros-env/pixi.toml tools\ros-env\ws.bat ros2 ...` と読み替える。

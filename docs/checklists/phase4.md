@@ -13,7 +13,7 @@
   ros2 run phone_sensor_bringup make_qr --router tcp/$(tailscale ip -4):7447 --set deviceName=pixel7a
   ```
 
-  つながって、値が届く。結果：
+  つながって、PCの `ros2 node list` に出て、値が届く。結果：
 
 - [ ] **Wi-FiからLTEへの切り替えで、30秒以内に復帰**：Tailscaleでつないだまま、measureを動かしている間にWi-Fiを切る。
 

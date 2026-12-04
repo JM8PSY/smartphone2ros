@@ -65,13 +65,15 @@ arcore_odom ─ base_link   （ARCoreを使い、TFを出す設定にしたと�
 
 - 時刻は、すべてセンサが測った時刻（`header.stamp`）。端末の時計を使うので、PCとのずれは別に測る（`measure --adb`）
 - `gnss/fix` の高さは、WGS84楕円体からの高さ（海抜ではない）。共分散は、端末が出す68%の精度から計算する
-- `gnss/vel` は、東がx、北がyの対地速度。上下と回転は測っていないので、分散に大きな値（1e6）を入れてある
+- `gnss/vel` は、東がx、北がyの対地速度。上下と回転は測っていないので、分散に大きな値（1e6）を入れてある。
+  frame_idは `gnss_link` だが、値は端末の向きによらない。robot_localizationの `twist0` は機体から見た速度として扱うので、
+  そのまま入れず、向きで回してから使う
 - `camera_info` のKがすべて0なら、校正していないという意味
 - `battery` の、端末が教えてくれない項目はNaN
 
 ## 設定の項目（QRコードやadbで渡すJSON）
 
-書いた項目だけが変わる。例：`{"router":"tcp/192.168.1.10:7447","imu":{"rateHz":100},"gnss":{"enabled":false}}`
+書いた項目だけが変わる（`phonectl.py start --reset` だけは、既定値から始める）。例：`{"router":"tcp/192.168.1.10:7447","imu":{"rateHz":100},"gnss":{"enabled":false}}`
 
 | 項目 | 既定 | 説明 |
 |---|---|---|
