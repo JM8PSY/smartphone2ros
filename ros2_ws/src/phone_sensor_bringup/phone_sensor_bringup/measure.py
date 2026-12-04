@@ -13,26 +13,14 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
-import struct
 import subprocess
 import sys
 import time
 
 import rclpy
-from rclpy.qos import qos_profile_sensor_data, QoSProfile
-from rosidl_runtime_py.utilities import get_message
 
+from phone_sensor_bringup.recorder import Recorder
 from phone_sensor_bringup.stats import Expectation, TopicLog, clock_difference
-
-
-def stamp_of(payload: bytes) -> float:
-    """先頭がstd_msgs/Headerの型の、CDRの先頭にある時刻。全体を読むより速い。"""
-    sec, nanosec = struct.unpack_from("<iI", payload, 4)
-    return sec + nanosec * 1e-9
-
-
-def starts_with_header(message_type) -> bool:
-    return next(iter(message_type.get_fields_and_field_types().values()), None) == "std_msgs/Header"
 
 
 def measure_clock(serial: str, adb: str) -> tuple[float, float]:
@@ -45,40 +33,15 @@ def measure_clock(serial: str, adb: str) -> tuple[float, float]:
 
 
 def collect(namespace: str, duration: float, settle: float) -> tuple[dict[str, TopicLog], float]:
-    """名前空間の下の全トピックを購読し、(トピック名: 記録, 測り終えた時刻)を返す。"""
+    """(トピック名: 記録, 測り終えた時刻)を返す。"""
     rclpy.init()
     node = rclpy.create_node("phone_measure", start_parameter_services=False)
-    logs: dict[str, TopicLog] = {}
-    recording = False
-    prefix = namespace.rstrip("/") + "/"
-
-    def subscribe(topic: str, type_name: str) -> None:
-        message_type = get_message(type_name)
-        has_stamp = starts_with_header(message_type)
-        log = logs[topic.removeprefix(prefix)] = TopicLog()
-
-        def on_message(payload: bytes) -> None:
-            if recording:
-                log.add(time.time(), stamp_of(payload) if has_stamp else None, len(payload))
-
-        reliable = all(p.qos_profile.reliability.name == "RELIABLE" for p in node.get_publishers_info_by_topic(topic))
-        qos = QoSProfile(depth=100) if reliable else qos_profile_sensor_data
-        node.create_subscription(message_type, topic, on_message, qos, raw=True)
-
-    def spin(seconds: float) -> None:
-        deadline = time.monotonic() + seconds
-        while (left := deadline - time.monotonic()) > 0:
-            rclpy.spin_once(node, timeout_sec=left)
-
     try:
-        spin(settle)
-        for topic, types in node.get_topic_names_and_types():
-            if topic.startswith(prefix) and node.count_publishers(topic):
-                subscribe(topic, types[0])
-        spin(1.0)
-        recording = True
-        spin(duration)
-        return logs, time.time()
+        recorder = Recorder(node, namespace)
+        recorder.subscribe_all(settle)
+        recorder.take()
+        recorder.spin(duration)
+        return recorder.take(), time.time()
     finally:
         node.destroy_node()
         rclpy.shutdown()

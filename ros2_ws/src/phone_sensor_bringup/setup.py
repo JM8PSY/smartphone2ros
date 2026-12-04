@@ -24,6 +24,7 @@ setup(
         "console_scripts": [
             "measure = phone_sensor_bringup.measure:main",
             "make_qr = phone_sensor_bringup.make_qr:main",
+            "soak = phone_sensor_bringup.soak:main",
             "orientation_tf = phone_sensor_bringup.orientation_tf:main",
         ],
     },
