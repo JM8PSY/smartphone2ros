@@ -83,10 +83,10 @@ frame_idの接頭辞は `<device_name>_`。
 **完了条件**：golden payload（String、Header、Imu、NavSatFix、CompressedImage）とliveliness文字列の実例がそろい、仕様メモに矛盾がないこと。
 
 ### Phase 1：最小構成（文字列を1本流す）
-- [ ] Gradleのマルチモジュールを作る（Kotlin、minSdk 30、targetSdk 35、zenoh-kotlin-android）
-- [ ] `core-cdr`：プリミティブ、string、配列、ネストした構造体のアラインメント。std_msgs/String、Header、builtin_interfaces/Timeを実装
-- [ ] `core-ros`：Node（ZIDからsession_id、node/entity IDの採番、GIDの生成）、Publisher（キーの組み立て、liveliness tokenの宣言、attachmentの付与）
-- [ ] app：ルータのエンドポイント（例 `tcp/192.168.x.x:7447`）を入力して接続し、`/phone/pixel7a/chatter`に1Hzで送る
+- [x] Gradleのマルチモジュールを作る（Kotlin、minSdk 30、targetSdk 35、zenoh-kotlin-android）
+- [x] `core-cdr`：プリミティブ、string、配列、ネストした構造体のアラインメント。std_msgs/String、Header、builtin_interfaces/Timeを実装
+- [x] `core-ros`：Node（ZIDからsession_id、node/entity IDの採番、GIDの生成）、Publisher（キーの組み立て、liveliness tokenの宣言、attachmentの付与）
+- [x] app：ルータのエンドポイント（例 `tcp/192.168.x.x:7447`）を入力して接続し、`/phone/pixel7a/chatter`に1Hzで送る
 
 **完了条件**
 - `./gradlew :core-cdr:test :core-ros:test`がgoldenと一致して通る

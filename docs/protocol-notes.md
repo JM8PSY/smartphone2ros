@@ -20,7 +20,7 @@ Phase 0で、本物の `rmw_zenoh_cpp` ノードをキャプチャして確か�
 | Pythonの `eclipse-zenoh` | 1.10.2 | `tools/ros-env/pixi.toml` で固定 |
 | **`org.eclipse.zenoh:zenoh-kotlin-android`** | **1.10.2に決定** | メジャー・マイナーをPC側の1.10に合わせた |
 
-`zenoh-kotlin-android` 1.10.2について、配布物を見て確かめたこと（動作はPhase 1で確かめる）：
+`zenoh-kotlin-android` 1.10.2について、配布物を見て確かめたこと（動作はPhase 1で確かめた）：
 
 - minSdkは30。arm64-v8aとx86_64のネイティブライブラリが入っている
 - `liveliness().declareToken`、`Publisher.put(payload, encoding, attachment)`、`declareAdvancedPublisher` がある
@@ -158,7 +158,10 @@ Kotlin側はパディングをゼロで埋めれば、goldenとバイト単位�
    - `ros2 topic list -t` の型と、`ros2 topic info -v` の型ハッシュとQoSが正しい
    - `ros2 topic echo` で、String（日本語）、Imu、NavSatFix、CompressedImage、`/tf_static` が読める
 
-まだ確かめていないこと：Kotlinライブラリでの動作、実機、IPv4のLAN越しの接続、Ubuntu上のROS 2との通信。
+3. **Kotlinの実装**（Phase 1）：`tools/interop` が、`core-ros` を使う偽スマホを本物のルータとrclpyにつなぎ、値、200Hzの送信、
+   `/tf_static`、ノードが消えること、ルータ再起動後の復帰を自動で確かめる。同じ実装のアプリを、Android 15のエミュレータでも確かめた
+
+まだ確かめていないこと：実機、IPv4のLAN越しの接続、Ubuntu上のROS 2との通信。
 
 ## 9. 測定環境と注意点
 
@@ -173,6 +176,7 @@ rosenv python tools/sniff/sniff.py --out capture.jsonl   # ダンプ（ルータ
 rosenv python tools/sniff/capture_golden.py              # goldenの作り直し（ルータも自動で起動する）
 rosenv python tools/typehash/generate.py                 # TypeHashes.ktの生成
 rosenv python -m pytest                                  # tools/ のテスト
+rosenv python -m pytest tools/interop                    # Kotlinの実装と本物のROS 2の照合（JAVA_HOMEが要る）
 ```
 
 Ubuntuでは、ROS 2の環境を読み込み、`python3 -m venv --system-site-packages` で作った仮想環境に
