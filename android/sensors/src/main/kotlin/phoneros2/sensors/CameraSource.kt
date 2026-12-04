@@ -142,13 +142,17 @@ class CameraSource(private val env: SensorEnvironment, private val options: Came
                 startCapture()
             }
 
-            override fun onConfigureFailed(failed: CameraCaptureSession) = reopenLater(camera, "設定できない")
+            override fun onConfigureFailed(failed: CameraCaptureSession) = reopenLater(camera, "設定できない", UNSUPPORTED)
         }
         try {
             camera.createCaptureSession(
                 SessionConfiguration(SessionConfiguration.SESSION_REGULAR, listOf(output), thread.handler::post, callback))
         } catch (e: CameraAccessException) {
             reopenLater(camera, e.message)
+        } catch (e: IllegalArgumentException) {
+            reopenLater(camera, e.message, UNSUPPORTED)
+        } catch (_: IllegalStateException) {
+            // 開いた直後に閉じられた。onDisconnectedかonErrorが後始末をする
         }
     }
 
@@ -193,13 +197,13 @@ class CameraSource(private val env: SensorEnvironment, private val options: Came
      * 開くのに失敗すると、onErrorが呼ばれたうえに例外も出る。1回の失敗で2回呼ばれても、予約は1つだけにする
      * （そうしないと、再試行のたびに予約が倍に増える）。
      */
-    private fun reopenLater(camera: CameraDevice?, reason: String?) {
+    private fun reopenLater(camera: CameraDevice?, reason: String?, notice: String = IN_USE) {
         camera?.close()
         if (closed || (camera != null && device != null && camera !== device)) return // 前の接続の後始末
         closeDevice()
         if (thread.handler.hasCallbacks(reopen)) return
         Log.w(TAG, "カメラ: $reason。${RETRY_MS}ms後に開き直す")
-        env.notice("camera", "カメラ：使えません。空くのを待っています")
+        env.notice("camera", notice)
         thread.handler.postDelayed(reopen, RETRY_MS)
     }
 
@@ -215,7 +219,7 @@ class CameraSource(private val env: SensorEnvironment, private val options: Came
             if (closed || !limiter.accept(image.timestamp)) return
             val header = env.header(timeBase.elapsedNanos(image.timestamp), "camera_optical_frame")
             infos.publish(cameraInfo(header))
-            images.publish(CompressedImage(header, "jpeg", if (useHardwareJpeg) image.jpegBytes() else image.compressToJpeg(options.jpegQuality)))
+            images.publish(CompressedImage(header, "jpeg", if (useHardwareJpeg) image.jpegBytes() else image.toNv21().toJpeg(options.jpegQuality)))
         }
     }
 
@@ -273,6 +277,8 @@ class CameraSource(private val env: SensorEnvironment, private val options: Came
     private companion object {
         const val MAX_IMAGES = 3
         const val RETRY_MS = 2000L
+        const val IN_USE = "カメラ：使えません。空くのを待っています"
+        const val UNSUPPORTED = "カメラ：このレンズと解像度では始められません。設定で、レンズか解像度を変えてください"
     }
 }
 

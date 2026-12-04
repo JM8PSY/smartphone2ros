@@ -26,11 +26,18 @@ internal class CameraTimeBase(traits: CameraCharacteristics) {
         if (realtime) sensorTimestamp else sensorTimestamp + SystemClock.elapsedRealtimeNanos() - System.nanoTime()
 }
 
-/** YUV_420_888の画像を、ソフトウェアでJPEGにする。 */
-internal fun Image.compressToJpeg(quality: Int): ByteArray {
+/** 詰め直したYUV画像。もとの画像を閉じた後でも、別のスレッドでも圧縮できる。 */
+internal class Nv21Image(private val data: ByteArray, private val width: Int, private val height: Int) {
+    /** ソフトウェアでJPEGにする。 */
+    fun toJpeg(quality: Int): ByteArray {
+        val out = ByteArrayOutputStream(data.size / 4)
+        YuvImage(data, ImageFormat.NV21, width, height, null).compressToJpeg(Rect(0, 0, width, height), quality, out)
+        return out.toByteArray()
+    }
+}
+
+/** YUV_420_888の画像を詰め直す。圧縮よりずっと速い。 */
+internal fun Image.toNv21(): Nv21Image {
     val (y, u, v) = planes.map { YuvPlane(it.buffer, it.rowStride, it.pixelStride) }
-    val nv21 = yuv420ToNv21(width, height, y, u, v)
-    val out = ByteArrayOutputStream(nv21.size / 4)
-    YuvImage(nv21, ImageFormat.NV21, width, height, null).compressToJpeg(Rect(0, 0, width, height), quality, out)
-    return out.toByteArray()
+    return Nv21Image(yuv420ToNv21(width, height, y, u, v), width, height)
 }

@@ -33,6 +33,7 @@ import phoneros2.cdr.TwistWithCovariance
 import phoneros2.cdr.Vector3
 import phoneros2.ros.MessagePublisher
 import phoneros2.ros.Qos
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ArCoreOptions(
     /** 0なら、深度を出さない。 */
@@ -85,6 +86,10 @@ class ArCoreSource(
 
     private val imuToBase = Transform3(options.baseToImu.position, options.baseToImu.rotation).inverse()
     private val thread = SensorThread("arcore")
+
+    // JPEGの圧縮は重いので、姿勢の計算を待たせないように分ける
+    private val jpegThread = SensorThread("arcore-jpeg")
+    private val compressing = AtomicBoolean()
 
     // ここから下は、専用のスレッドだけが触る
     private var gl: OffscreenGl? = null
@@ -200,12 +205,17 @@ class ArCoreSource(
     }
 
     private fun publishImage(output: LimitedImage<CompressedImage>, frame: Frame, elapsed: Long) {
-        if (!output.limiter.accept(elapsed)) return
-        acquire(frame::acquireCameraImage)?.use { picture ->
+        if (!output.limiter.accept(elapsed) || compressing.get()) return // 前の圧縮が終わっていなければ、この画像は捨てる
+        val (info, pixels) = acquire(frame::acquireCameraImage)?.use { picture ->
             val header = env.header(elapsed, "camera_optical_frame")
-            output.info.publish(
-                undistortedCameraInfo(header, picture.width, picture.height, frame.camera.imageIntrinsics.toIntrinsics()))
-            output.publisher.publish(CompressedImage(header, "jpeg", picture.compressToJpeg(options.camera!!.jpegQuality)))
+            undistortedCameraInfo(
+                header, picture.width, picture.height, frame.camera.imageIntrinsics.toIntrinsics()) to picture.toNv21()
+        } ?: return
+        compressing.set(true)
+        jpegThread.handler.post {
+            output.info.publish(info)
+            output.publisher.publish(CompressedImage(info.header, "jpeg", pixels.toJpeg(options.camera!!.jpegQuality)))
+            compressing.set(false)
         }
     }
 
@@ -282,6 +292,7 @@ class ArCoreSource(
             closeSession()
             gl?.close()
             thread.close()
+            jpegThread.close()
         }
         listOfNotNull(pose, odom, depth, image, dynamicTf).forEach { it.close() }
     }
