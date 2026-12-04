@@ -26,6 +26,7 @@ fun main(args: Array<String>) {
         tf.publish(TFMessage(listOf(TransformStamped(
             Header(Time(0, 0), "desktop_base_link"), "desktop_imu_link",
             Vector3(1.0, 2.0, 3.0), Quaternion.IDENTITY))))
+        link.subscribe("cmd/say", StringMsg.TYPE, StringMsg::read) { println("say ${it.data}") }
         link.start()
         var count = 0
         fixedRateTimer(daemon = true, period = 100) { chatter.publish(StringMsg("こんにちは ${count++}")) }

@@ -51,6 +51,9 @@ class ZenohTransport private constructor(private val session: Session) : RosTran
         }
     }
 
+    override fun declareSubscriber(key: String, onPayload: (ByteArray) -> Unit): AutoCloseable =
+        session.declareSubscriber(keyExpr(key), callback = { onPayload(it.payload.toBytes()) }).getOrThrow()
+
     override fun close() = session.close()
 
     companion object {

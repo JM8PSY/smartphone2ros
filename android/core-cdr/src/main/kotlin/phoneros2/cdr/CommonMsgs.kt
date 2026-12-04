@@ -36,6 +36,29 @@ class StringMsg(val data: String) : RosMessage {
 
     companion object {
         val TYPE = RosType("std_msgs/msg/String", TypeHashes.STD_MSGS_STRING)
+        fun read(r: CdrReader) = StringMsg(r.string())
+    }
+}
+
+/** std_msgs/Bool。 */
+class BoolMsg(val data: Boolean) : RosMessage {
+    override val type get() = TYPE
+    override fun write(w: CdrWriter) = w.bool(data)
+
+    companion object {
+        val TYPE = RosType("std_msgs/msg/Bool", TypeHashes.STD_MSGS_BOOL)
+        fun read(r: CdrReader) = BoolMsg(r.bool())
+    }
+}
+
+/** std_msgs/Int32。 */
+class Int32Msg(val data: Int) : RosMessage {
+    override val type get() = TYPE
+    override fun write(w: CdrWriter) = w.int32(data)
+
+    companion object {
+        val TYPE = RosType("std_msgs/msg/Int32", TypeHashes.STD_MSGS_INT32)
+        fun read(r: CdrReader) = Int32Msg(r.int32())
     }
 }
 

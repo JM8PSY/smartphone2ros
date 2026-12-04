@@ -7,6 +7,7 @@ import org.junit.jupiter.api.assertThrows
 import phoneros2.cdr.StringMsg
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
@@ -84,6 +85,7 @@ class RecordingTransport : RosTransport {
     val tokens = CopyOnWriteArrayList<String>()
     val publishers = CopyOnWriteArrayList<String>()
     val sent = CopyOnWriteArrayList<Sent>()
+    val subscribers = ConcurrentHashMap<String, (ByteArray) -> Unit>()
     @Volatile override var isConnected = true
     @Volatile var isClosed = false
     @Volatile var putError: Exception? = null
@@ -113,6 +115,13 @@ class RecordingTransport : RosTransport {
             }
         }
     }
+
+    override fun declareSubscriber(key: String, onPayload: (ByteArray) -> Unit): AutoCloseable {
+        subscribers[key] = onPayload
+        return AutoCloseable { subscribers -= key }
+    }
+
+    fun deliver(key: String, payload: ByteArray) = subscribers.getValue(key)(payload)
 
     override fun close() {
         isClosed = true

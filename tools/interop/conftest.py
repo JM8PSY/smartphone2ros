@@ -56,7 +56,7 @@ class Phone:
         java = Path(os.environ["JAVA_HOME"]) / "bin/java" if "JAVA_HOME" in os.environ else "java"
         self.states: list[str] = []
         self._process = subprocess.Popen(
-            [str(java), "-Dstdout.encoding=UTF-8", "-cp", classpath,
+            [str(java), "-Dstdout.encoding=UTF-8", "-Dsun.stdout.encoding=UTF-8", "-cp", classpath,
              "phoneros2.ros.DesktopPhoneKt", endpoint, DOMAIN_ID],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
         threading.Thread(target=self._read_states, daemon=True).start()
@@ -66,7 +66,8 @@ class Phone:
             self.states.append(line.strip())
 
     def wait_for(self, state: str, timeout: float = 15):
-        wait_until(lambda: any(s.startswith(state) for s in self.states), timeout, f"状態が{state}になる")
+        wait_until(lambda: any(s.startswith(state) for s in self.states), timeout,
+                   lambda: f"状態が{state}になる（{self.states}）")
 
     def close(self):
         """アプリの終了ボタンに相当する。tokenを取り消してから終わる。"""
@@ -80,11 +81,11 @@ class Phone:
         self._process.wait(10)
 
 
-def wait_until(condition, timeout: float, what: str):
+def wait_until(condition, timeout: float, what):
     deadline = time.monotonic() + timeout
     while not (result := condition()):
         if time.monotonic() > deadline:
-            raise AssertionError(f"時間切れ（{timeout}秒）: {what}")
+            raise AssertionError(f"時間切れ（{timeout}秒）: {what() if callable(what) else what}")
         time.sleep(0.1)
     return result
 

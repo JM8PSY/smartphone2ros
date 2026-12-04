@@ -18,7 +18,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from sensor_msgs.msg import (
     BatteryState, CameraInfo, CompressedImage, FluidPressure, Illuminance, Image, Imu, MagneticField, NavSatFix,
     NavSatStatus, RegionOfInterest)
-from std_msgs.msg import Header, MultiArrayDimension, MultiArrayLayout, String, UInt8MultiArray
+from std_msgs.msg import Bool, Header, Int32, MultiArrayDimension, MultiArrayLayout, String, UInt8MultiArray
 from tf2_msgs.msg import TFMessage
 
 STAMP = Time(sec=1700000000, nanosec=123456789)
@@ -102,6 +102,8 @@ MESSAGES = [
             values=[KeyValue(key="status", value="moderate"), KeyValue(key="battery_c", value="41.5")]),
         DiagnosticStatus(level=DiagnosticStatus.OK, name="pixel7a: imu/data", message="ok", hardware_id="pixel7a"),
     ])),
+    ("cmd/torch", DEFAULT_QOS, Bool(data=True)),
+    ("cmd/vibrate", DEFAULT_QOS, Int32(data=-1234567)),
     ("serial/rx", DEFAULT_QOS, UInt8MultiArray(
         layout=MultiArrayLayout(dim=[MultiArrayDimension(label="bytes", size=3, stride=3)], data_offset=1),
         data=[0, 127, 255])),

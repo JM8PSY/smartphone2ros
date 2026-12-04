@@ -49,6 +49,8 @@ CASES = {
     "camera_info": "/phone/pixel7a/camera/camera_info",
     "battery_state": "/phone/pixel7a/battery",
     "diagnostic_array": "/diagnostics",
+    "bool": "/phone/pixel7a/cmd/torch",
+    "int32": "/phone/pixel7a/cmd/vibrate",
     "u_int8_multi_array": "/phone/pixel7a/serial/rx",
     "pose_stamped": "/phone/pixel7a/arcore/pose",
     "odometry": "/phone/pixel7a/arcore/odom",

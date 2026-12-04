@@ -36,6 +36,17 @@ class RosNode(
         return register(publisher)
     }
 
+    /** [onPayload]にはCDRのまま渡す。戻り値を閉じると、購読をやめる。 */
+    fun createSubscription(topic: String, type: RosType, qos: Qos, onPayload: (ByteArray) -> Unit): AutoCloseable {
+        val fullTopic = resolve(topic)
+        val subscriber = transport.declareSubscriber(RmwZenoh.topicKey(domainId, fullTopic, type), onPayload)
+        val token = transport.declareToken(endpointToken(EndpointKind.SUBSCRIPTION, fullTopic, type, qos))
+        return register(AutoCloseable {
+            token.close()
+            subscriber.close()
+        })
+    }
+
     private fun resolve(topic: String): String = RosNames.resolve(namespace, topic).also {
         require(RosNames.isValidTopic(it)) { "トピック名が正しくない: $it" }
     }

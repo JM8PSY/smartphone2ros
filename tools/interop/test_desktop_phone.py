@@ -58,6 +58,16 @@ def test_late_subscriber_still_gets_the_static_transform(phone, ros_node):
     assert message.transforms[0].child_frame_id == "desktop_imu_link"
 
 
+def test_phone_receives_what_ros2_publishes(phone, ros_node):
+    # ros2 topic pub --once は、購読している相手が見つかるまで待ってから送る
+    ros2("topic", "pub", "--once", "/phone/desktop/cmd/say", "std_msgs/msg/String", "{data: こんにちは}")
+    phone.wait_for("say こんにちは", 5)
+    publisher = ros_node.create_publisher(String, "/phone/desktop/cmd/say", 10)
+    wait_until(lambda: publisher.get_subscription_count() == 1, 10, "購読が見える")
+    publisher.publish(String(data="2通目"))
+    phone.wait_for("say 2通目", 5)
+
+
 def test_node_disappears_when_the_app_is_closed(phone, ros_node):
     wait_until(lambda: NODE in node_names(ros_node), 10, "ノードが見える")
     phone.close()

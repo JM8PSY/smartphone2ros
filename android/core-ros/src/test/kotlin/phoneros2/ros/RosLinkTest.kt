@@ -173,4 +173,37 @@ class RosLinkTest {
         link.close()
         await("スレッドの終了") { senders() == 0 }
     }
+
+    @Test
+    fun `a subscription receives messages and comes back after a reconnect`() {
+        val received = CopyOnWriteArrayList<String>()
+        link.subscribe("cmd/say", StringMsg.TYPE, StringMsg::read) { received += it.data }
+        link.start()
+        await("接続") { link.state == LinkState.Connected }
+        val type = "std_msgs::msg::dds_::String_/${StringMsg.TYPE.hash}"
+        assertEquals(
+            "@ros2_lv/0/abc/0/1/MS/%/%phone%a/phone_sensor_node/%phone%a%cmd%say/$type/::,10:,:,:,,", transports[0].tokens[1])
+        transports[0].deliver("0/phone/a/cmd/say/$type", StringMsg("こんにちは").toPayload())
+        link.reconnect()
+        await("開き直し") { transports.size == 2 && link.state == LinkState.Connected }
+        assertTrue(transports[0].subscribers.isEmpty())
+        transports[1].deliver("0/phone/a/cmd/say/$type", StringMsg("again").toPayload())
+        assertEquals(listOf("こんにちは", "again"), received.toList())
+    }
+
+    @Test
+    fun `a broken message or a failing handler does not stop the subscription`() {
+        val received = CopyOnWriteArrayList<String>()
+        link.subscribe("cmd/say", StringMsg.TYPE, StringMsg::read) {
+            check(it.data != "bad")
+            received += it.data
+        }
+        link.start()
+        await("接続") { link.state == LinkState.Connected }
+        val key = transports[0].subscribers.keys.single()
+        transports[0].deliver(key, byteArrayOf(1, 2, 3))
+        transports[0].deliver(key, StringMsg("bad").toPayload())
+        transports[0].deliver(key, StringMsg("good").toPayload())
+        assertEquals(listOf("good"), received.toList())
+    }
 }

@@ -20,5 +20,11 @@ class UInt8MultiArray(
 
     companion object {
         val TYPE = RosType("std_msgs/msg/UInt8MultiArray", TypeHashes.STD_MSGS_U_INT8_MULTI_ARRAY)
+
+        fun read(r: CdrReader): UInt8MultiArray {
+            val layout = r.sequence { MultiArrayDimension(string(), int32(), int32()) }
+            val dataOffset = r.int32()
+            return UInt8MultiArray(r.byteSequence(), dataOffset, layout)
+        }
     }
 }

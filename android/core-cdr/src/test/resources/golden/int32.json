@@ -1,0 +1,17 @@
+{
+  "ros_type": "std_msgs/msg/Int32",
+  "key": "0/phone/pixel7a/cmd/vibrate/std_msgs::msg::dds_::Int32_/RIHS01_b6578ded3c58c626cfe8d1a6fb6e04f706f97e9f03d2727c9ff4e74b1cef0deb",
+  "node_liveliness": "@ros2_lv/0/a57720d72edbd954f2bd98f854ff23a0/0/0/NN/%/%phone%pixel7a/phone_sensor_node",
+  "liveliness": "@ros2_lv/0/a57720d72edbd954f2bd98f854ff23a0/0/17/MP/%/%phone%pixel7a/phone_sensor_node/%phone%pixel7a%cmd%vibrate/std_msgs::msg::dds_::Int32_/RIHS01_b6578ded3c58c626cfe8d1a6fb6e04f706f97e9f03d2727c9ff4e74b1cef0deb/::,10:,:,:,,",
+  "adv_liveliness": [],
+  "attachment": "01000000000000001c61d62f192aee18102cd8ec53d82bdfead9971496e492ea9c",
+  "encoding": "zenoh/bytes",
+  "congestion_control": "DROP",
+  "priority": "DATA",
+  "express": false,
+  "payload": "000100007929edff",
+  "padding": [],
+  "message": {
+    "data": -1234567
+  }
+}

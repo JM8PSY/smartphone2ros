@@ -12,6 +12,9 @@ interface RosTransport : AutoCloseable {
     fun declareToken(key: String): AutoCloseable
 
     fun declarePublisher(key: String, qos: Qos): TransportPublisher
+
+    /** [onPayload]は、通信路のスレッドから呼ばれる。 */
+    fun declareSubscriber(key: String, onPayload: (ByteArray) -> Unit): AutoCloseable
 }
 
 interface TransportPublisher : AutoCloseable {

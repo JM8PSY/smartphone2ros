@@ -95,6 +95,8 @@ class GoldenTest {
                         s.array("values").map { it.jsonObject }.map { it.text("key") to it.text("value") })
                 })
             },
+            "bool" to { m -> BoolMsg(m.text("data").toBoolean()) },
+            "int32" to { m -> Int32Msg(m.int("data")) },
             "u_int8_multi_array" to { m ->
                 UInt8MultiArray(
                     m.bytes("data"), m.obj("layout").int("data_offset"),

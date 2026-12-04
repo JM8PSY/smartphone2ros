@@ -134,6 +134,10 @@ def encode(ros_type, m):
             for v in s["values"]:
                 c.string(v["key"])
                 c.string(v["value"])
+    elif ros_type == "std_msgs/msg/Bool":
+        c.prim("?", m["data"])
+    elif ros_type == "std_msgs/msg/Int32":
+        c.prim("i", m["data"])
     elif ros_type == "std_msgs/msg/UInt8MultiArray":
         c.prim("I", len(m["layout"]["dim"]))
         for d in m["layout"]["dim"]:

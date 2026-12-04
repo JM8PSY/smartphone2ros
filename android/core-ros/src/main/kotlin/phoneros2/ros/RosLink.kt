@@ -1,5 +1,6 @@
 package phoneros2.ros
 
+import phoneros2.cdr.CdrReader
 import phoneros2.cdr.RosMessage
 import phoneros2.cdr.RosType
 import java.util.concurrent.ArrayBlockingQueue
@@ -87,6 +88,19 @@ class RosLink(
         topic: String, type: RosType, qos: Qos = Qos.DEFAULT, queueSize: Int = 0,
     ): MessagePublisher<M> = add(LinkPublisher<M>(topic, type, qos, queueSize))
 
+    /**
+     * 購読する。[onMessage]は通信のスレッドから呼ばれるので、時間のかかることをしない。
+     * 壊れたメッセージと、[onMessage]の例外は無視する（1通のために、以後を受け取れなくなるのを防ぐ）。
+     */
+    fun <M> subscribe(
+        topic: String, type: RosType, read: (CdrReader) -> M, qos: Qos = Qos.DEFAULT, onMessage: (M) -> Unit,
+    ): AutoCloseable = add(LinkSubscription(topic, type, qos) { payload ->
+        try {
+            onMessage(read(CdrReader(payload)))
+        } catch (_: Exception) {
+        }
+    })
+
     fun stats(): List<TopicStats> =
         synchronized(lock) { endpoints.filterIsInstance<LinkPublisher<*>>() }.map { it.stats() }
 
@@ -162,6 +176,29 @@ class RosLink(
 
         /** リンクごと終わるとき。もう使われない。 */
         fun stop()
+    }
+
+    private inner class LinkSubscription(
+        private val topic: String, private val type: RosType, private val qos: Qos,
+        private val onPayload: (ByteArray) -> Unit,
+    ) : LinkEndpoint, AutoCloseable {
+        private var current: AutoCloseable? = null // lockで守る
+
+        override fun bind(node: RosNode) {
+            current = node.createSubscription(topic, type, qos, onPayload)
+        }
+
+        override fun unbind() {
+            current = null // 中身はノードが閉じる
+        }
+
+        override fun stop() = Unit
+
+        override fun close() = synchronized(lock) {
+            endpoints -= this
+            current?.close()
+            current = null
+        }
     }
 
     private inner class LinkPublisher<M : RosMessage>(
