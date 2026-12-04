@@ -77,7 +77,7 @@ frame_idの接頭辞は `<device_name>_`。
 - [x] rmw_zenohに同梱のzenohのバージョンを調べ、zenoh-kotlin-androidのバージョンを決める
 - [x] `tools/sniff`：Pythonのzenoh（pipの`eclipse-zenoh`、同じバージョン）でルータに接続し、`**`のデータと`@ros2_lv/**`のlivelinessをダンプする
 - [x] talker（std_msgs/String）と、SensorDataQoSでImuを出すテスト用Pythonノードをキャプチャし、キー、liveliness、attachment、ペイロードをhexで保存する（`android/core-cdr/src/test/resources/golden/`）
-- [ ] `tools/typehash`：使う予定の全msg型の型ハッシュを抜き出し、`TypeHashes.kt`を生成する
+- [x] `tools/typehash`：使う予定の全msg型の型ハッシュを抜き出し、`TypeHashes.kt`を生成する
 - [ ] 結果を`docs/protocol-notes.md`にまとめる
 
 **完了条件**：golden payload（String、Header、Imu、NavSatFix、CompressedImage）とliveliness文字列の実例がそろい、仕様メモに矛盾がないこと。
