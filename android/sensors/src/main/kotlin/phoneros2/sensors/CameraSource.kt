@@ -3,8 +3,6 @@ package phoneros2.sensors
 import android.Manifest
 import android.annotation.SuppressLint
 import android.graphics.ImageFormat
-import android.graphics.Rect
-import android.graphics.YuvImage
 import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
@@ -23,10 +21,8 @@ import android.util.Size
 import phoneros2.cdr.CameraInfo
 import phoneros2.cdr.CompressedImage
 import phoneros2.cdr.Header
-import phoneros2.cdr.Quaternion
 import phoneros2.cdr.Vector3
 import phoneros2.ros.Qos
-import java.io.ByteArrayOutputStream
 
 enum class JpegEncoder {
     /** ハードウェアで間に合えばそれを、間に合わなければソフトウェアを使う。 */
@@ -49,7 +45,7 @@ class CameraOptions(
  *
  * 画像は受光面の向きのまま送る（端末を縦に持つと横倒しになる）。向きは`/tf_static`が表す。
  */
-class CameraSource(private val env: SensorEnvironment, private val options: CameraOptions) : AutoCloseable {
+class CameraSource(private val env: SensorEnvironment, private val options: CameraOptions) : CameraControl, AutoCloseable {
     init {
         env.requirePermission(Manifest.permission.CAMERA, "カメラ")
     }
@@ -57,16 +53,15 @@ class CameraSource(private val env: SensorEnvironment, private val options: Came
     private val manager = env.context.getSystemService(CameraManager::class.java)
     private val lens = chooseLens(listLenses(manager), options.lens) ?: throw SensorUnavailable("カメラ：使えるレンズがありません")
     private val traits = manager.getCameraCharacteristics(lens.physicalId ?: lens.id)
+    private val timeBase = CameraTimeBase(traits)
     private val useHardwareJpeg: Boolean
     private val size: Size
     private val cameraInfo: (Header) -> CameraInfo
 
-    /** 端末座標から見たカメラの位置。分からなければ原点。 */
-    val position: Vector3 = lensPosition()
-
-    /** 端末座標から見た光学座標の向き。 */
-    val opticalRotation: Quaternion = opticalFrameFromLensPose(traits.lensPoseRotation())
-        ?: opticalFrameInDevice(lens.facing, traits[CameraCharacteristics.SENSOR_ORIENTATION] ?: 90)
+    val mounting = CameraMounting(
+        lensPosition(),
+        opticalFrameFromLensPose(traits.lensPoseRotation())
+            ?: opticalFrameInDevice(lens.facing, traits[CameraCharacteristics.SENSOR_ORIENTATION] ?: 90))
 
     init {
         val jpeg = bestSize(ImageFormat.JPEG)
@@ -102,8 +97,7 @@ class CameraSource(private val env: SensorEnvironment, private val options: Came
         thread.handler.post(::open)
     }
 
-    /** 送る頻度を変える。熱くなったときに下げるために使う。 */
-    fun setRate(hz: Double) {
+    override fun setRate(hz: Double) {
         thread.handler.post {
             rateHz = hz
             limiter = RateLimiter(hz)
@@ -111,7 +105,7 @@ class CameraSource(private val env: SensorEnvironment, private val options: Came
         }
     }
 
-    fun setTorch(on: Boolean) {
+    override fun setTorch(on: Boolean) {
         thread.handler.post {
             torch = on
             startCapture()
@@ -206,27 +200,10 @@ class CameraSource(private val env: SensorEnvironment, private val options: Came
         val image = source.acquireLatestImage() ?: return
         image.use {
             if (closed || !limiter.accept(image.timestamp)) return
-            val header = env.header(elapsedNanos(image.timestamp), "camera_optical_frame")
+            val header = env.header(timeBase.elapsedNanos(image.timestamp), "camera_optical_frame")
             infos.publish(cameraInfo(header))
-            images.publish(CompressedImage(header, "jpeg", if (useHardwareJpeg) image.jpegBytes() else compress(image)))
+            images.publish(CompressedImage(header, "jpeg", if (useHardwareJpeg) image.jpegBytes() else image.compressToJpeg(options.jpegQuality)))
         }
-    }
-
-    /** SENSOR_TIMESTAMPの基準は機種によって違う。elapsedRealtimeでなければ、起動からの時刻（スリープ中は止まる）。 */
-    private fun elapsedNanos(sensorTimestamp: Long): Long =
-        if (traits[CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE] == CameraMetadata.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME) {
-            sensorTimestamp
-        } else {
-            sensorTimestamp + SystemClock.elapsedRealtimeNanos() - System.nanoTime()
-        }
-
-    private fun compress(image: Image): ByteArray {
-        val (y, u, v) = image.planes.map { YuvPlane(it.buffer, it.rowStride, it.pixelStride) }
-        val nv21 = yuv420ToNv21(image.width, image.height, y, u, v)
-        val out = ByteArrayOutputStream(nv21.size / 4)
-        YuvImage(nv21, ImageFormat.NV21, image.width, image.height, null)
-            .compressToJpeg(Rect(0, 0, image.width, image.height), options.jpegQuality, out)
-        return out.toByteArray()
     }
 
     private fun bestSize(format: Int): Size {
@@ -258,6 +235,7 @@ class CameraSource(private val env: SensorEnvironment, private val options: Came
         return toInfo
     }
 
+    /** 端末座標から見たレンズの位置。分からなければ原点。 */
     private fun lensPosition(): Vector3 {
         val relativeToGyro = traits[CameraCharacteristics.LENS_POSE_REFERENCE] == CameraMetadata.LENS_POSE_REFERENCE_GYROSCOPE
         val t = traits[CameraCharacteristics.LENS_POSE_TRANSLATION]?.takeIf { relativeToGyro } ?: return Vector3.ZERO

@@ -2,7 +2,7 @@
 """本物のrmw_zenohノードを動かしてキャプチャし、goldenファイルを作り直す。
 
 ルータ（localhost限定）、demo_nodes_cppのtalkerとlistener、golden_node.pyを起動する。
-ROS 2 Jazzyの環境で実行する:
+ROS 2 Jazzyの環境で、ビルドしたros2_ws（phone_sensor_msgs）も読み込んでから実行する:
     python tools/sniff/capture_golden.py              # すべて作り直す
     python tools/sniff/capture_golden.py battery mag  # 指定したものだけ
 
@@ -55,6 +55,9 @@ CASES = {
     "pose_stamped": "/phone/pixel7a/arcore/pose",
     "odometry": "/phone/pixel7a/arcore/odom",
     "image": "/phone/pixel7a/arcore/depth",
+    "ble_scan": "/phone/pixel7a/ble/scan",
+    "wifi_scan": "/phone/pixel7a/wifi/scan",
+    "gnss_raw": "/phone/pixel7a/gnss/raw",
 }
 SUBSCRIPTION = "listener_subscription"
 ENV = {**os.environ, "RMW_IMPLEMENTATION": "rmw_zenoh_cpp", "ROS_DOMAIN_ID": "0"}

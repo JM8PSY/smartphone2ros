@@ -15,6 +15,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.ar.core.ArCoreApk
+import com.google.ar.core.exceptions.UnavailableException
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import phoneros2.app.Settings as AppSettings
@@ -82,13 +84,24 @@ class MainActivity : ComponentActivity() {
 
     private fun start() {
         store.save(settings)
+        if (settings.arcore.enabled && !ensureArCoreInstalled()) return
         requestPermissions.launch(buildList {
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-            if (settings.gnss.enabled) {
+            if (settings.gnss.enabled || settings.ble.enabled || settings.wifi.enabled) {
                 add(Manifest.permission.ACCESS_FINE_LOCATION)
                 add(Manifest.permission.ACCESS_COARSE_LOCATION) // Android 12以降は、正確な位置と一緒に求める決まり
             }
-            if (settings.camera.enabled) add(Manifest.permission.CAMERA)
+            if (settings.ble.enabled && Build.VERSION.SDK_INT >= 31) add(Manifest.permission.BLUETOOTH_SCAN)
+            if (settings.camera.enabled || settings.arcore.enabled) add(Manifest.permission.CAMERA)
         }.toTypedArray())
+    }
+
+    /** 入っていなければ、ストアの画面を出してfalseを返す。対応していない端末ではtrueを返し、始めた後に理由を出す。 */
+    private fun ensureArCoreInstalled(): Boolean = try {
+        val installed = ArCoreApk.getInstance().requestInstall(this, true) == ArCoreApk.InstallStatus.INSTALLED
+        if (!installed) Toast.makeText(this, "ARCoreを入れてから、もう一度開始を押してください", Toast.LENGTH_LONG).show()
+        installed
+    } catch (_: UnavailableException) {
+        true
     }
 }

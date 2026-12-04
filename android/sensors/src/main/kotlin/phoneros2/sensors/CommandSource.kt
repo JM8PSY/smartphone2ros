@@ -23,7 +23,7 @@ import java.util.Locale
  * - `cmd/display`（String）：アプリの画面に大きく出す。空なら消す
  */
 class CommandSource(
-    env: SensorEnvironment, private val camera: CameraSource?, private val onDisplay: (String) -> Unit,
+    env: SensorEnvironment, private val camera: CameraControl?, private val onDisplay: (String) -> Unit,
 ) : AutoCloseable {
     private val cameras = env.context.getSystemService(CameraManager::class.java)
     private val vibrator: Vibrator = if (Build.VERSION.SDK_INT >= 31) {

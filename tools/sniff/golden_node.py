@@ -11,6 +11,7 @@ from geometry_msgs.msg import (
     Point, Pose, PoseStamped, PoseWithCovariance, Quaternion, Transform, TransformStamped, Twist,
     TwistWithCovariance, TwistWithCovarianceStamped, Vector3)
 from nav_msgs.msg import Odometry
+from phone_sensor_msgs.msg import BleDevice, BleScan, GnssMeasurement, GnssRaw, WifiAccessPoint, WifiScan
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.parameter import Parameter
@@ -115,6 +116,27 @@ MESSAGES = [
     ("arcore/depth", qos_profile_sensor_data, Image(
         header=header("pixel7a_arcore_camera_link"), height=2, width=3, encoding="16UC1", is_bigendian=0, step=6,
         data=bytes(range(12)))),
+    ("ble/scan", DEFAULT_QOS, BleScan(header=header("pixel7a_base_link"), devices=[
+        BleDevice(last_seen=STAMP, address="12:34:56:78:9A:BC", name="ビーコン", rssi=-67, tx_power=-12,
+                  advertisement=bytes.fromhex("0201061aff4c00")),
+        BleDevice(last_seen=Time(sec=1700000001, nanosec=5), address="AA:BB:CC:DD:EE:FF", name="", rssi=-101,
+                  tx_power=BleDevice.TX_POWER_UNKNOWN),
+    ])),
+    ("wifi/scan", DEFAULT_QOS, WifiScan(header=header("pixel7a_base_link"), access_points=[
+        WifiAccessPoint(last_seen=STAMP, ssid="研究室", bssid="12:34:56:78:9a:bc", rssi=-55, frequency=5180),
+        WifiAccessPoint(last_seen=STAMP, ssid="", bssid="aa:bb:cc:dd:ee:ff", rssi=-90, frequency=2412),
+    ])),
+    ("gnss/raw", qos_profile_sensor_data, GnssRaw(
+        header=header("pixel7a_gnss_link"), time_ns=1234567890123, full_bias_ns=-1300000000123456789, bias_ns=0.25,
+        drift_nsps=-3.5, hardware_clock_discontinuity_count=7, measurements=[
+            GnssMeasurement(
+                constellation=1, svid=12, state=16399, received_sv_time_ns=345678901234567,
+                received_sv_time_uncertainty_ns=15, time_offset_ns=0.5, cn0_dbhz=38.5, pseudorange_rate_mps=-123.25,
+                pseudorange_rate_uncertainty_mps=0.125, accumulated_delta_range_state=1,
+                accumulated_delta_range_m=456.75, accumulated_delta_range_uncertainty_m=0.0625,
+                carrier_frequency_hz=1575420030.0, multipath_indicator=2),
+            GnssMeasurement(constellation=6, svid=3, carrier_frequency_hz=float("nan")),
+        ])),
 ]
 
 

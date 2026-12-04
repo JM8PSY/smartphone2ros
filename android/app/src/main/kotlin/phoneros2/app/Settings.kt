@@ -34,7 +34,12 @@ data class Settings(
     val pressure: SensorConfig = SensorConfig(true, 10.0),
     val illuminance: SensorConfig = SensorConfig(true, 5.0),
     val gnss: SensorConfig = SensorConfig(true, 1.0),
+    /** 衛星ごとの生の測定値も出す（`gnss/raw`）。 */
+    val gnssRaw: Boolean = false,
     val camera: CameraConfig = CameraConfig(),
+    val arcore: ArCoreConfig = ArCoreConfig(),
+    val ble: SensorConfig = SensorConfig(false, 1.0),
+    val wifi: SensorConfig = SensorConfig(false, 0.2),
     val battery: SensorConfig = SensorConfig(true, 1.0),
     val diagnostics: SensorConfig = SensorConfig(true, 1.0),
     /** `cmd/`の命令（読み上げ、振動、ライト、文字の表示）を受け付ける。 */
@@ -56,6 +61,9 @@ data class Settings(
         checkRate("気圧", pressure, 100.0)
         checkRate("照度", illuminance, 50.0)
         checkRate("GNSS", gnss, 10.0)
+        checkRate("BLEスキャン", ble, 10.0)
+        checkRate("Wi-Fiスキャン", wifi, 1.0)
+        if (arcore.enabled && arcore.depthRateHz !in 0.0..30.0) add("深度のレートは0（出さない）から30Hzまでです")
         checkRate("電池", battery, 10.0)
         checkRate("診断", diagnostics, 10.0)
         if (serial.enabled && serial.baudRate !in 300..3_000_000) add("シリアルのボーレートは300から3000000までです")
@@ -112,6 +120,16 @@ data class CameraConfig(
     val calibration: CalibrationConfig? = null,
     /** 端末（imu_link）から見た、カメラ（camera_link。前がx、左がy、上がz）の位置と向き。空なら端末の情報から決める。 */
     val pose: PoseConfig? = null,
+)
+
+/** 使っている間は、カメラのレンズが必ずメインになる。 */
+@Serializable
+data class ArCoreConfig(
+    val enabled: Boolean = false,
+    /** 0なら、深度を出さない。 */
+    val depthRateHz: Double = 10.0,
+    /** `arcore_odom`→`base_link`のTFも出す。 */
+    val publishTf: Boolean = false,
 )
 
 @Serializable

@@ -16,9 +16,11 @@ class CdrWriter(initialCapacity: Int = 512) {
     fun int8(value: Int) = put(value.toLong(), 1)
     fun uint8(value: Int) = put(value.toLong(), 1)
     fun bool(value: Boolean) = put(if (value) 1 else 0, 1)
+    fun int16(value: Int) = put(value.toLong(), 2)
     fun uint16(value: Int) = put(value.toLong(), 2)
     fun int32(value: Int) = put(value.toLong(), 4)
     fun uint32(value: Long) = put(value, 4)
+    fun int64(value: Long) = put(value, 8)
     fun float32(value: Float) = put(value.toRawBits().toLong(), 4)
     fun float64(value: Double) = put(value.toRawBits(), 8)
 

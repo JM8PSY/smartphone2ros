@@ -155,6 +155,44 @@ def encode(ros_type, m):
         c.prim("d", *m["pose"]["covariance"])
         c.twist(m["twist"]["twist"])
         c.prim("d", *m["twist"]["covariance"])
+    elif ros_type == "phone_sensor_msgs/msg/BleScan":
+        c.header(m["header"])
+        c.prim("I", len(m["devices"]))
+        for d in m["devices"]:
+            c.prim("i", d["last_seen"]["sec"])
+            c.prim("I", d["last_seen"]["nanosec"])
+            c.string(d["address"])
+            c.string(d["name"])
+            c.prim("h", d["rssi"])
+            c.prim("b", d["tx_power"])
+            c.prim("I", len(d["advertisement"]))
+            c.body += bytes(d["advertisement"])
+    elif ros_type == "phone_sensor_msgs/msg/WifiScan":
+        c.header(m["header"])
+        c.prim("I", len(m["access_points"]))
+        for a in m["access_points"]:
+            c.prim("i", a["last_seen"]["sec"])
+            c.prim("I", a["last_seen"]["nanosec"])
+            c.string(a["ssid"])
+            c.string(a["bssid"])
+            c.prim("h", a["rssi"])
+            c.prim("H", a["frequency"])
+    elif ros_type == "phone_sensor_msgs/msg/GnssRaw":
+        c.header(m["header"])
+        c.prim("q", m["time_ns"], m["full_bias_ns"])
+        c.prim("d", m["bias_ns"], m["drift_nsps"])
+        c.prim("I", m["hardware_clock_discontinuity_count"], len(m["measurements"]))
+        for g in m["measurements"]:
+            c.prim("B", g["constellation"])
+            c.prim("i", g["svid"])
+            c.prim("I", g["state"])
+            c.prim("q", g["received_sv_time_ns"], g["received_sv_time_uncertainty_ns"])
+            c.prim("d", *(g[k] for k in (
+                "time_offset_ns", "cn0_dbhz", "pseudorange_rate_mps", "pseudorange_rate_uncertainty_mps")))
+            c.prim("I", g["accumulated_delta_range_state"])
+            c.prim("d", *(g[k] for k in (
+                "accumulated_delta_range_m", "accumulated_delta_range_uncertainty_m", "carrier_frequency_hz")))
+            c.prim("B", g["multipath_indicator"])
     elif ros_type == "sensor_msgs/msg/Image":
         c.header(m["header"])
         c.prim("I", m["height"], m["width"])

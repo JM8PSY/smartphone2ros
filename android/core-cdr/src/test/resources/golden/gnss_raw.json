@@ -1,0 +1,86 @@
+{
+  "ros_type": "phone_sensor_msgs/msg/GnssRaw",
+  "key": "0/phone/pixel7a/gnss/raw/phone_sensor_msgs::msg::dds_::GnssRaw_/RIHS01_a21027e3ccc519e4593219884c3b43151f414550edfb59801a8c8cc492a0d41e",
+  "node_liveliness": "@ros2_lv/0/583a2984970288413086d83337472a6d/0/0/NN/%/%phone%pixel7a/phone_sensor_node",
+  "liveliness": "@ros2_lv/0/583a2984970288413086d83337472a6d/0/24/MP/%/%phone%pixel7a/phone_sensor_node/%phone%pixel7a%gnss%raw/phone_sensor_msgs::msg::dds_::GnssRaw_/RIHS01_a21027e3ccc519e4593219884c3b43151f414550edfb59801a8c8cc492a0d41e/2::,5:,:,:,,",
+  "adv_liveliness": [],
+  "attachment": "0100000000000000905ef7e4852aee181079a4e04e29391f1d54291425599644ed",
+  "encoding": "zenoh/bytes",
+  "congestion_control": "DROP",
+  "priority": "DATA",
+  "express": false,
+  "payload": "0001000000f1536515cd5b0712000000706978656c37615f676e73735f6c696e6b000000cb04fb711f010000eb32a238e378f5ed000000000000d03f0000000000000cc00700000002000000010000000c0000000f40000000000000874b1da4643a01000f00000000000000000000000000e03f00000000004043400000000000d05ec0000000000000c03f010000000000000000000000008c7c40000000000000b03f0000801fc079d74102060000030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f87f00",
+  "padding": [
+    34,
+    35,
+    77,
+    78,
+    79,
+    88,
+    89,
+    90,
+    91,
+    144,
+    145,
+    146,
+    147,
+    174,
+    175,
+    184,
+    185,
+    186,
+    187,
+    240,
+    241,
+    242,
+    243
+  ],
+  "message": {
+    "header": {
+      "stamp": {
+        "sec": 1700000000,
+        "nanosec": 123456789
+      },
+      "frame_id": "pixel7a_gnss_link"
+    },
+    "time_ns": 1234567890123,
+    "full_bias_ns": -1300000000123456789,
+    "bias_ns": 0.25,
+    "drift_nsps": -3.5,
+    "hardware_clock_discontinuity_count": 7,
+    "measurements": [
+      {
+        "constellation": 1,
+        "svid": 12,
+        "state": 16399,
+        "received_sv_time_ns": 345678901234567,
+        "received_sv_time_uncertainty_ns": 15,
+        "time_offset_ns": 0.5,
+        "cn0_dbhz": 38.5,
+        "pseudorange_rate_mps": -123.25,
+        "pseudorange_rate_uncertainty_mps": 0.125,
+        "accumulated_delta_range_state": 1,
+        "accumulated_delta_range_m": 456.75,
+        "accumulated_delta_range_uncertainty_m": 0.0625,
+        "carrier_frequency_hz": 1575420030.0,
+        "multipath_indicator": 2
+      },
+      {
+        "constellation": 6,
+        "svid": 3,
+        "state": 0,
+        "received_sv_time_ns": 0,
+        "received_sv_time_uncertainty_ns": 0,
+        "time_offset_ns": 0.0,
+        "cn0_dbhz": 0.0,
+        "pseudorange_rate_mps": 0.0,
+        "pseudorange_rate_uncertainty_mps": 0.0,
+        "accumulated_delta_range_state": 0,
+        "accumulated_delta_range_m": 0.0,
+        "accumulated_delta_range_uncertainty_m": 0.0,
+        "carrier_frequency_hz": NaN,
+        "multipath_indicator": 0
+      }
+    ]
+  }
+}

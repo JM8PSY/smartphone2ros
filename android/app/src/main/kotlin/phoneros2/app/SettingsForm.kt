@@ -52,6 +52,24 @@ fun SettingsForm(settings: Settings, onChange: (Settings) -> Unit, onScan: () ->
 
         CameraSettings(settings.camera) { onChange(settings.copy(camera = it)) }
 
+        SectionTitle("追加のセンサ")
+        SwitchSetting("ARCore（自己位置と深度。レンズはメインになる）", settings.arcore.enabled) {
+            onChange(settings.copy(arcore = settings.arcore.copy(enabled = it)))
+        }
+        if (settings.arcore.enabled) {
+            NumberSetting("深度のHz（0なら出さない）", settings.arcore.depthRateHz, Modifier.fillMaxWidth(), unreadable = -1.0) {
+                onChange(settings.copy(arcore = settings.arcore.copy(depthRateHz = it)))
+            }
+            SwitchSetting("ARCoreの位置をTFにも出す", settings.arcore.publishTf) {
+                onChange(settings.copy(arcore = settings.arcore.copy(publishTf = it)))
+            }
+        }
+        SensorSetting("BLEスキャン", settings.ble) { onChange(settings.copy(ble = it)) }
+        SensorSetting("Wi-Fiスキャン", settings.wifi) { onChange(settings.copy(wifi = it)) }
+        if (settings.gnss.enabled) {
+            SwitchSetting("GNSSの生の測定値", settings.gnssRaw) { onChange(settings.copy(gnssRaw = it)) }
+        }
+
         SectionTitle("PCからの操作")
         SwitchSetting("命令を受け付ける（読み上げ、振動、ライト、文字の表示）", settings.commands) {
             onChange(settings.copy(commands = it))

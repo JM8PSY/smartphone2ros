@@ -4,13 +4,15 @@ import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.PowerManager
 import android.util.Log
-import phoneros2.cdr.TFMessage
 import phoneros2.ros.LinkState
-import phoneros2.ros.Qos
 import phoneros2.ros.RosLink
 import phoneros2.ros.TopicStats
 import phoneros2.ros.ZenohTransport
+import phoneros2.sensors.ArCoreOptions
+import phoneros2.sensors.ArCoreSource
 import phoneros2.sensors.BatterySource
+import phoneros2.sensors.BleScanSource
+import phoneros2.sensors.CameraControl
 import phoneros2.sensors.CameraOptions
 import phoneros2.sensors.CameraSource
 import phoneros2.sensors.CommandSource
@@ -23,11 +25,11 @@ import phoneros2.sensors.PhoneClock
 import phoneros2.sensors.SensorEnvironment
 import phoneros2.sensors.SensorUnavailable
 import phoneros2.sensors.SerialSource
+import phoneros2.sensors.StaticTransformPublisher
 import phoneros2.sensors.ThermalGovernor
+import phoneros2.sensors.WifiScanSource
 import phoneros2.sensors.magneticFieldSource
-import phoneros2.sensors.opticalFrameOfLink
 import phoneros2.sensors.pressureSource
-import phoneros2.sensors.staticTransforms
 import java.util.concurrent.CopyOnWriteArrayList
 
 const val TAG = "PhoneRos2"
@@ -82,23 +84,29 @@ class PhoneRuntime(context: Context, settings: Settings, private val listener: R
         start(settings.mag) { magneticFieldSource(env, it) }
         start(settings.pressure) { pressureSource(env, it) }
         start(settings.illuminance) { IlluminanceSource(env, it) }
-        start(settings.gnss) { GnssSource(env, it) }
-        val camera = start(settings.camera.enabled) { CameraSource(env, settings.camera.toOptions()) }
-        if (camera != null) resources += ThermalGovernor(env, camera, settings.camera.rateHz)
-        publishStaticTransforms(env, settings, camera)
+        start(settings.gnss) { GnssSource(env, it, settings.gnssRaw) }
+        start(settings.ble) { BleScanSource(env, it) }
+        start(settings.wifi) { WifiScanSource(env, it) }
+        val camera = startCamera(env, settings)
+        if (camera != null && settings.camera.enabled) resources += ThermalGovernor(env, camera, settings.camera.rateHz)
         start(settings.commands) { CommandSource(env, camera, listener::onDisplay) }
         start(settings.serial.enabled) { SerialSource(env, settings.serial.baudRate) }
         start(settings.battery) { BatterySource(env, it) }
         start(settings.diagnostics) { DiagnosticsSource(env, settings.deviceName, it) { problems } }
     }
 
-    private fun publishStaticTransforms(env: SensorEnvironment, settings: Settings, camera: CameraSource?) {
-        val cameraPose = settings.camera.pose?.toPose()
-        val transforms = staticTransforms(
-            env::frame, settings.mount.toPose(),
-            cameraPosition = camera?.let { cameraPose?.position ?: it.position },
-            opticalRotation = camera?.let { cameraPose?.rotation?.let(::opticalFrameOfLink) ?: it.opticalRotation })
-        env.link.publisher<TFMessage>("/tf_static", TFMessage.TYPE, Qos.STATIC_TF).publish(TFMessage(transforms))
+    /** カメラは1つのものしか使えない。ARCoreを使うときは、画像もそちらから出す。 */
+    private fun startCamera(env: SensorEnvironment, settings: Settings): CameraControl? {
+        val tf = StaticTransformPublisher(env, settings.mount.toPose(), settings.camera.pose?.toPose())
+        tf.publish(camera = null) // カメラの位置は、分かってから足す
+        if (settings.arcore.enabled) {
+            return start(true) {
+                ArCoreSource(env, ArCoreOptions(
+                    settings.arcore.depthRateHz, settings.arcore.publishTf, settings.mount.toPose(),
+                    camera = settings.camera.takeIf { it.enabled }?.toOptions()), tf)
+            }
+        }
+        return start(settings.camera.enabled) { CameraSource(env, settings.camera.toOptions()) }?.also { tf.publish(it.mounting) }
     }
 
     private fun start(config: SensorConfig, open: (Double) -> AutoCloseable) {

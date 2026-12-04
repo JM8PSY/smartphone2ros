@@ -102,7 +102,7 @@ class DiagnosticsSource(
 }
 
 /** 熱くなったら、カメラのレートを自動で下げる。 */
-class ThermalGovernor(env: SensorEnvironment, private val camera: CameraSource, private val rateHz: Double) : AutoCloseable {
+class ThermalGovernor(env: SensorEnvironment, private val camera: CameraControl, private val rateHz: Double) : AutoCloseable {
     private val power = env.context.getSystemService(PowerManager::class.java)
     private val policy = ThermalPolicy()
     private var scale = 1.0

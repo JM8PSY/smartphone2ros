@@ -12,6 +12,7 @@ lifecycle = "2.9.4"
 coreKtx = "1.17.0"
 zxingEmbedded = "4.3.0"
 usbSerial = "3.10.0"
+arcore = "1.53.0"
 
 [libraries]
 zenoh-jvm = { module = "org.eclipse.zenoh:zenoh-kotlin", version.ref = "zenoh" }
@@ -29,6 +30,7 @@ lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-com
 core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
 zxing-embedded = { module = "com.journeyapps:zxing-android-embedded", version.ref = "zxingEmbedded" }
 usb-serial = { module = "com.github.mik3y:usb-serial-for-android", version.ref = "usbSerial" }
+arcore = { module = "com.google.ar:core", version.ref = "arcore" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

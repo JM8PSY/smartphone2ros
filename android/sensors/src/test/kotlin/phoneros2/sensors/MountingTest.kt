@@ -65,8 +65,7 @@ class MountingTest {
     fun `static transforms connect base, imu, gnss, camera and optical frames`() {
         val optical = opticalFrameInDevice(LensFacing.BACK, 90)
         val transforms = staticTransforms(
-            frame = { "p_$it" }, baseToImu = Pose3(x = 0.1),
-            cameraPosition = Vector3(0.02, 0.06, 0.0), opticalRotation = optical)
+            frame = { "p_$it" }, baseToImu = Pose3(x = 0.1), CameraMounting(Vector3(0.02, 0.06, 0.0), optical))
         assertEquals(
             listOf(
                 "p_base_link" to "p_imu_link", "p_imu_link" to "p_gnss_link",
@@ -82,6 +81,6 @@ class MountingTest {
 
     @Test
     fun `without a camera only the body frames remain`() {
-        assertEquals(2, staticTransforms({ it }, Pose3(), null, null).size)
+        assertEquals(2, staticTransforms({ it }, Pose3(), null).size)
     }
 }

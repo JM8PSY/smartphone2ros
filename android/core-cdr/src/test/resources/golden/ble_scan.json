@@ -1,0 +1,71 @@
+{
+  "ros_type": "phone_sensor_msgs/msg/BleScan",
+  "key": "0/phone/pixel7a/ble/scan/phone_sensor_msgs::msg::dds_::BleScan_/RIHS01_70e52ba68e5a917051a2fb1a515fe5e28da1296400de515605b219277ef45d6c",
+  "node_liveliness": "@ros2_lv/0/583a2984970288413086d83337472a6d/0/0/NN/%/%phone%pixel7a/phone_sensor_node",
+  "liveliness": "@ros2_lv/0/583a2984970288413086d83337472a6d/0/22/MP/%/%phone%pixel7a/phone_sensor_node/%phone%pixel7a%ble%scan/phone_sensor_msgs::msg::dds_::BleScan_/RIHS01_70e52ba68e5a917051a2fb1a515fe5e28da1296400de515605b219277ef45d6c/::,10:,:,:,,",
+  "adv_liveliness": [],
+  "attachment": "0100000000000000b4e1f5e4852aee181010ace38e1e658056aa4579195c71e6f8",
+  "encoding": "zenoh/bytes",
+  "congestion_control": "DROP",
+  "priority": "DATA",
+  "express": false,
+  "payload": "0001000000f1536515cd5b0712000000706978656c37615f626173655f6c696e6b0000000200000000f1536515cd5b071200000031323a33343a35363a37383a39413a42430000000d000000e38393e383bce382b3e383b30000bdfff4000000070000000201061aff4c000001f15365050000001200000041413a42423a43433a44443a45453a46460000000100000000009bff7f00000000000000",
+  "padding": [
+    34,
+    35,
+    70,
+    71,
+    89,
+    93,
+    94,
+    95,
+    107,
+    138,
+    139,
+    145,
+    149,
+    150,
+    151
+  ],
+  "message": {
+    "header": {
+      "stamp": {
+        "sec": 1700000000,
+        "nanosec": 123456789
+      },
+      "frame_id": "pixel7a_base_link"
+    },
+    "devices": [
+      {
+        "last_seen": {
+          "sec": 1700000000,
+          "nanosec": 123456789
+        },
+        "address": "12:34:56:78:9A:BC",
+        "name": "ビーコン",
+        "rssi": -67,
+        "tx_power": -12,
+        "advertisement": [
+          2,
+          1,
+          6,
+          26,
+          255,
+          76,
+          0
+        ]
+      },
+      {
+        "last_seen": {
+          "sec": 1700000001,
+          "nanosec": 5
+        },
+        "address": "AA:BB:CC:DD:EE:FF",
+        "name": "",
+        "rssi": -101,
+        "tx_power": 127,
+        "advertisement": []
+      }
+    ]
+  }
+}

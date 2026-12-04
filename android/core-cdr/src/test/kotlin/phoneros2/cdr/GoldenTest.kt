@@ -110,6 +110,33 @@ class GoldenTest {
                     m.obj("pose").obj("pose").toPose(), m.obj("pose").doubles("covariance"),
                     m.obj("twist").toTwistWithCovariance())
             },
+            "ble_scan" to { m ->
+                BleScan(m.header(), m.array("devices").map { it.jsonObject }.map {
+                    BleDevice(
+                        it.obj("last_seen").toTime(), it.text("address"), it.text("name"), it.int("rssi"),
+                        it.int("tx_power"), it.bytes("advertisement"))
+                })
+            },
+            "wifi_scan" to { m ->
+                WifiScan(m.header(), m.array("access_points").map { it.jsonObject }.map {
+                    WifiAccessPoint(
+                        it.obj("last_seen").toTime(), it.text("ssid"), it.text("bssid"), it.int("rssi"), it.int("frequency"))
+                })
+            },
+            "gnss_raw" to { m ->
+                GnssRaw(
+                    m.header(), m.long("time_ns"), m.long("full_bias_ns"), m.double("bias_ns"), m.double("drift_nsps"),
+                    m.int("hardware_clock_discontinuity_count"),
+                    m.array("measurements").map { it.jsonObject }.map {
+                        GnssMeasurementMsg(
+                            it.int("constellation"), it.int("svid"), it.int("state"), it.long("received_sv_time_ns"),
+                            it.long("received_sv_time_uncertainty_ns"), it.double("time_offset_ns"), it.double("cn0_dbhz"),
+                            it.double("pseudorange_rate_mps"), it.double("pseudorange_rate_uncertainty_mps"),
+                            it.int("accumulated_delta_range_state"), it.double("accumulated_delta_range_m"),
+                            it.double("accumulated_delta_range_uncertainty_m"), it.double("carrier_frequency_hz"),
+                            it.int("multipath_indicator"))
+                    })
+            },
             "image" to { m ->
                 Image(m.header(), m.int("height"), m.int("width"), m.text("encoding"), m.int("step"), m.bytes("data"))
             },

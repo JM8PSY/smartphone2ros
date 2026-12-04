@@ -2,9 +2,11 @@ package phoneros2.sensors
 
 import phoneros2.cdr.Header
 import phoneros2.cdr.Quaternion
+import phoneros2.cdr.TFMessage
 import phoneros2.cdr.Time
 import phoneros2.cdr.TransformStamped
 import phoneros2.cdr.Vector3
+import phoneros2.ros.Qos
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -35,9 +37,6 @@ fun opticalFrameInDevice(facing: LensFacing, sensorOrientation: Int): Quaternion
     return upright * axisAngle(0.0, 0.0, 1.0, sensorOrientation.toDouble())
 }
 
-/** camera_linkの向きから、光学座標の向きを求める。 */
-fun opticalFrameOfLink(linkRotation: Quaternion): Quaternion = linkRotation * OPTICAL_IN_LINK
-
 /** LENS_POSE_ROTATIONを、端末座標から見た光学座標の向きに直す。値がなければnull。 */
 fun opticalFrameFromLensPose(rotation: FloatArray?): Quaternion? {
     if (rotation == null) return null
@@ -47,20 +46,43 @@ fun opticalFrameFromLensPose(rotation: FloatArray?): Quaternion? {
     return Quaternion(-x / norm, -y / norm, -z / norm, w / norm)
 }
 
-/** `/tf_static`の中身。カメラを使わないときは、最後の2つをnullにする。 */
-fun staticTransforms(
-    frame: (String) -> String, baseToImu: Pose3, cameraPosition: Vector3?, opticalRotation: Quaternion?,
-): List<TransformStamped> {
+/** 端末（imu_link）から見た、カメラの位置と光学座標の向き。 */
+class CameraMounting(val position: Vector3, val opticalRotation: Quaternion)
+
+/** `/tf_static`の中身。[camera]は、使わないか、まだ分からなければnull。 */
+fun staticTransforms(frame: (String) -> String, baseToImu: Pose3, camera: CameraMounting?): List<TransformStamped> {
     fun transform(parent: String, child: String, translation: Vector3, rotation: Quaternion) =
         TransformStamped(Header(Time(0, 0), frame(parent)), frame(child), translation, rotation)
     return buildList {
         add(transform("base_link", "imu_link", baseToImu.position, baseToImu.rotation))
         add(transform("imu_link", "gnss_link", Vector3.ZERO, Quaternion.IDENTITY)) // アンテナの位置は分からない
-        if (cameraPosition != null && opticalRotation != null) {
-            add(transform("imu_link", "camera_link", cameraPosition, opticalRotation * OPTICAL_IN_LINK.inverse()))
+        if (camera != null) {
+            add(transform("imu_link", "camera_link", camera.position, camera.opticalRotation * OPTICAL_IN_LINK.inverse()))
             add(transform("camera_link", "camera_optical_frame", Vector3.ZERO, OPTICAL_IN_LINK))
         }
     }
+}
+
+/**
+ * `/tf_static`を出す。後から購読した側に届くのは最後の1通だけなので、いつも全部をまとめて送る。
+ *
+ * [cameraOverride]は、設定で決めたカメラの取り付け位置。あれば、端末から得た値の代わりに使う。
+ */
+class StaticTransformPublisher(
+    private val env: SensorEnvironment, private val baseToImu: Pose3, private val cameraOverride: Pose3?,
+) : AutoCloseable {
+    private val publisher = env.link.publisher<TFMessage>("/tf_static", TFMessage.TYPE, Qos.STATIC_TF)
+
+    fun publish(camera: CameraMounting?) {
+        val mounting = if (camera != null && cameraOverride != null) {
+            CameraMounting(cameraOverride.position, cameraOverride.rotation * OPTICAL_IN_LINK)
+        } else {
+            camera
+        }
+        publisher.publish(TFMessage(staticTransforms(env::frame, baseToImu, mounting)))
+    }
+
+    override fun close() = publisher.close()
 }
 
 private fun axisAngle(x: Double, y: Double, z: Double, degrees: Double): Quaternion {

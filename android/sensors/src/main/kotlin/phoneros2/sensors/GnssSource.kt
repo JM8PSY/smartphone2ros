@@ -2,17 +2,25 @@ package phoneros2.sensors
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.location.GnssMeasurementsEvent
 import android.location.GnssStatus
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.SystemClock
+import phoneros2.cdr.GnssMeasurementMsg
+import phoneros2.cdr.GnssRaw
+import phoneros2.cdr.Header
 import phoneros2.cdr.NavSatFix
 import phoneros2.cdr.TwistWithCovarianceStamped
 import phoneros2.ros.Qos
 
-/** `gnss/fix`と`gnss/vel`。Wi-Fiなどを混ぜた推定値ではなく、GNSSだけの測位を使う。 */
+/**
+ * `gnss/fix`と`gnss/vel`。Wi-Fiなどを混ぜた推定値ではなく、GNSSだけの測位を使う。
+ * [raw]なら、衛星ごとの生の測定値も`gnss/raw`に出す。
+ */
 @SuppressLint("MissingPermission") // 最初に確かめている
-class GnssSource(private val env: SensorEnvironment, rateHz: Double) : AutoCloseable {
+class GnssSource(private val env: SensorEnvironment, rateHz: Double, raw: Boolean) : AutoCloseable {
     init {
         env.requirePermission(Manifest.permission.ACCESS_FINE_LOCATION, "GNSS")
     }
@@ -21,6 +29,8 @@ class GnssSource(private val env: SensorEnvironment, rateHz: Double) : AutoClose
     private val fix = env.link.publisher<NavSatFix>("gnss/fix", NavSatFix.TYPE, Qos.SENSOR_DATA, queueSize = 5)
     private val velocity = env.link.publisher<TwistWithCovarianceStamped>(
         "gnss/vel", TwistWithCovarianceStamped.TYPE, Qos.SENSOR_DATA, queueSize = 5)
+    private val rawPublisher =
+        if (raw) env.link.publisher<GnssRaw>("gnss/raw", GnssRaw.TYPE, Qos.SENSOR_DATA, queueSize = 5) else null
     private val thread = SensorThread("gnss")
     private var service = SERVICE_GPS // センサのスレッドだけが触る
 
@@ -45,12 +55,23 @@ class GnssSource(private val env: SensorEnvironment, rateHz: Double) : AutoClose
         }
     }
 
+    private val measurements = object : GnssMeasurementsEvent.Callback() {
+        override fun onGnssMeasurementsReceived(event: GnssMeasurementsEvent) {
+            val clock = event.clock
+            val elapsed = if (clock.hasElapsedRealtimeNanos()) clock.elapsedRealtimeNanos else SystemClock.elapsedRealtimeNanos()
+            rawPublisher?.publish(event.toMessage(env.header(elapsed, "gnss_link")))
+        }
+    }
+
     init {
         if (LocationManager.GPS_PROVIDER !in manager.allProviders) {
             close()
             throw SensorUnavailable("GNSS：受信機がありません")
         }
         manager.registerGnssStatusCallback(satellites, thread.handler)
+        if (raw && !manager.registerGnssMeasurementsCallback(measurements, thread.handler)) {
+            env.notice("GNSS：この端末は生の測定値を出せません")
+        }
         manager.requestLocationUpdates(
             LocationManager.GPS_PROVIDER, (1000 / rateHz).toLong(), 0f, locations, thread.handler.looper)
     }
@@ -58,11 +79,27 @@ class GnssSource(private val env: SensorEnvironment, rateHz: Double) : AutoClose
     override fun close() {
         manager.removeUpdates(locations)
         manager.unregisterGnssStatusCallback(satellites)
+        manager.unregisterGnssMeasurementsCallback(measurements)
         thread.close()
         fix.close()
         velocity.close()
+        rawPublisher?.close()
     }
 }
+
+private fun GnssMeasurementsEvent.toMessage(header: Header) = GnssRaw(
+    header, clock.timeNanos,
+    fullBiasNs = if (clock.hasFullBiasNanos()) clock.fullBiasNanos else 0,
+    biasNs = if (clock.hasBiasNanos()) clock.biasNanos else 0.0,
+    driftNsps = if (clock.hasDriftNanosPerSecond()) clock.driftNanosPerSecond else Double.NaN,
+    hardwareClockDiscontinuityCount = clock.hardwareClockDiscontinuityCount,
+    measurements = measurements.map {
+        GnssMeasurementMsg(
+            it.constellationType, it.svid, it.state, it.receivedSvTimeNanos, it.receivedSvTimeUncertaintyNanos,
+            it.timeOffsetNanos, it.cn0DbHz, it.pseudorangeRateMetersPerSecond, it.pseudorangeRateUncertaintyMetersPerSecond,
+            it.accumulatedDeltaRangeState, it.accumulatedDeltaRangeMeters, it.accumulatedDeltaRangeUncertaintyMeters,
+            if (it.hasCarrierFrequencyHz()) it.carrierFrequencyHz.toDouble() else Double.NaN, it.multipathIndicator)
+    })
 
 private const val SERVICE_GPS = 1
 

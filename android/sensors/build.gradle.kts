@@ -16,6 +16,7 @@ kotlin {
 
 dependencies {
     api(project(":core-ros"))
+    api(libs.arcore) // インストールの確認に、画面側でも使う
     implementation(libs.usb.serial)
 
     testImplementation(platform(libs.junit.bom))

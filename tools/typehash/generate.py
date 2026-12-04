@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """インストール済みのROS 2メッセージから型ハッシュを抜き出し、TypeHashes.ktを生成する。
 
-ROS 2 Jazzyの環境で実行する:
+ROS 2 Jazzyの環境で、ビルドしたros2_ws（phone_sensor_msgs）も読み込んでから実行する:
     python tools/typehash/generate.py
 
 型を増やすときは TYPES に足して実行し直す。
@@ -17,12 +17,15 @@ from rosidl_pycommon import convert_camel_case_to_lower_case_underscore
 OUTPUT = (Path(__file__).resolve().parents[2]
           / "android/core-cdr/src/main/kotlin/phoneros2/cdr/TypeHashes.kt")
 
-# docs/PLAN.md の3章にあるトピックの型（phone_sensor_msgsはPhase 6で足す）
+# docs/PLAN.md の3章にあるトピックの型
 TYPES = [
     "diagnostic_msgs/msg/DiagnosticArray",
     "geometry_msgs/msg/PoseStamped",
     "geometry_msgs/msg/TwistWithCovarianceStamped",
     "nav_msgs/msg/Odometry",
+    "phone_sensor_msgs/msg/BleScan",
+    "phone_sensor_msgs/msg/GnssRaw",
+    "phone_sensor_msgs/msg/WifiScan",
     "sensor_msgs/msg/BatteryState",
     "sensor_msgs/msg/CameraInfo",
     "sensor_msgs/msg/CompressedImage",
