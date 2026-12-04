@@ -92,6 +92,7 @@ class CameraSource(private val env: SensorEnvironment, private val options: Came
     // ここから下は、カメラのスレッドだけが触る
     private var limiter = RateLimiter(options.rateHz)
     private var rateHz = options.rateHz
+    private var torch = false
     private var device: CameraDevice? = null
     private var session: CameraCaptureSession? = null
     private var closed = false
@@ -106,6 +107,13 @@ class CameraSource(private val env: SensorEnvironment, private val options: Came
         thread.handler.post {
             rateHz = hz
             limiter = RateLimiter(hz)
+            startCapture()
+        }
+    }
+
+    fun setTorch(on: Boolean) {
+        thread.handler.post {
+            torch = on
             startCapture()
         }
     }
@@ -157,6 +165,7 @@ class CameraSource(private val env: SensorEnvironment, private val options: Came
             val (low, high) = chooseFpsRange(ranges.map { it.lower to it.upper }, rateHz)
             request[CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE] = Range(low, high)
         }
+        if (torch) request[CaptureRequest.FLASH_MODE] = CameraMetadata.FLASH_MODE_TORCH
         // 画像を動かしたりゆがめたりする補正は、校正値と合わなくなるので切る
         request[CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE] = CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF
         request.turnOffIfSupported(

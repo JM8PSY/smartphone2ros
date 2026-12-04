@@ -25,6 +25,8 @@ import kotlin.concurrent.thread
 /** 画面を閉じても送信を続けるためのForegroundService。 */
 class PhoneService : Service() {
     private lateinit var notifications: NotificationManager
+    private var stopping = false
+    private var restartAfterStop = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -41,13 +43,14 @@ class PhoneService : Service() {
         }
         ServiceCompat.startForeground(
             this, NOTIFICATION_ID, notification(mutableStatus.value.link), serviceTypes())
-        if (runtime == null) {
-            mutableStatus.value = ServiceStatus(running = true)
-            val started = PhoneRuntime(this, SettingsStore(this).load(), ::onLinkState)
-            runtime = started
-            mutableStatus.update { it.copy(problems = started.problems) }
-        }
+        if (stopping) restartAfterStop = true else startRuntime()
         return START_STICKY
+    }
+
+    private fun startRuntime() {
+        if (runtime != null) return
+        mutableStatus.value = ServiceStatus(running = true)
+        runtime = PhoneRuntime(this, SettingsStore(this).load(), listener)
     }
 
     /** 権限のない種類を渡すと例外になるので、許可されたものだけにする。 */
@@ -60,19 +63,35 @@ class PhoneService : Service() {
 
     private fun isGranted(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
-    private fun onLinkState(state: LinkState) {
-        mutableStatus.update { it.copy(link = state) }
-        if (state != LinkState.Stopped) notifications.notify(NOTIFICATION_ID, notification(state))
+    private val listener = object : RuntimeListener {
+        override fun onLink(state: LinkState) {
+            mutableStatus.update { it.copy(link = state) }
+            if (state != LinkState.Stopped) notifications.notify(NOTIFICATION_ID, notification(state))
+        }
+
+        override fun onProblems(problems: List<String>) = mutableStatus.update { it.copy(problems = problems) }
+        override fun onDisplay(text: String) = mutableStatus.update { it.copy(displayText = text) }
     }
 
+    /** 接続を試している途中だと数秒かかるので、別のスレッドで閉じる。その間に開始を頼まれたら、閉じてから始める。 */
     private fun shutDown() {
-        val stopping = runtime
+        restartAfterStop = false
+        if (stopping) return
+        stopping = true
+        val closing = runtime
         runtime = null
         thread(name = "shutdown") {
-            stopping?.close()
-            mutableStatus.value = ServiceStatus()
-            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            closing?.close()
+            mainExecutor.execute {
+                stopping = false
+                if (restartAfterStop) {
+                    startRuntime()
+                } else {
+                    mutableStatus.value = ServiceStatus()
+                    ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+            }
         }
     }
 
@@ -125,6 +144,8 @@ data class ServiceStatus(
     val link: LinkState = LinkState.Stopped,
     /** 動かせなかったセンサと、その理由。 */
     val problems: List<String> = emptyList(),
+    /** PCから`cmd/display`で送られた文字。 */
+    val displayText: String = "",
 )
 
 fun LinkState.describe(): String = when (this) {

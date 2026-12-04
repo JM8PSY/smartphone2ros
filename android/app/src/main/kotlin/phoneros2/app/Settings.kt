@@ -37,6 +37,9 @@ data class Settings(
     val camera: CameraConfig = CameraConfig(),
     val battery: SensorConfig = SensorConfig(true, 1.0),
     val diagnostics: SensorConfig = SensorConfig(true, 1.0),
+    /** `cmd/`の命令（読み上げ、振動、ライト、文字の表示）を受け付ける。 */
+    val commands: Boolean = true,
+    val serial: SerialConfig = SerialConfig(),
     /** base_linkから見た、端末（imu_link）の取り付け位置と向き。 */
     val mount: PoseConfig = PoseConfig(),
 ) {
@@ -55,6 +58,7 @@ data class Settings(
         checkRate("GNSS", gnss, 10.0)
         checkRate("電池", battery, 10.0)
         checkRate("診断", diagnostics, 10.0)
+        if (serial.enabled && serial.baudRate !in 300..3_000_000) add("シリアルのボーレートは300から3000000までです")
         if (camera.enabled) {
             if (camera.rateHz !in 0.1..60.0) add("カメラのレートは0.1から60Hzまでです")
             if (camera.jpegQuality !in 1..100) add("JPEGの品質は1から100までです")
@@ -109,6 +113,9 @@ data class CameraConfig(
     /** 端末（imu_link）から見た、カメラ（camera_link。前がx、左がy、上がz）の位置と向き。空なら端末の情報から決める。 */
     val pose: PoseConfig? = null,
 )
+
+@Serializable
+data class SerialConfig(val enabled: Boolean = false, val baudRate: Int = 115_200)
 
 /** camera_calibrationの結果（ost.yaml）と同じ項目。 */
 @Serializable

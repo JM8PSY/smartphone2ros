@@ -81,6 +81,9 @@ fun MainScreen(
             Modifier.padding(insets).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            if (status.displayText.isNotEmpty()) {
+                Text(status.displayText, style = MaterialTheme.typography.displayMedium)
+            }
             StatusCard(status)
             if (status.running) {
                 TopicList()

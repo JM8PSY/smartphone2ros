@@ -16,6 +16,7 @@ kotlin {
 
 dependencies {
     api(project(":core-ros"))
+    implementation(libs.usb.serial)
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

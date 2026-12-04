@@ -51,6 +51,19 @@ fun SettingsForm(settings: Settings, onChange: (Settings) -> Unit, onScan: () ->
         SensorSetting("診断", settings.diagnostics) { onChange(settings.copy(diagnostics = it)) }
 
         CameraSettings(settings.camera) { onChange(settings.copy(camera = it)) }
+
+        SectionTitle("PCからの操作")
+        SwitchSetting("命令を受け付ける（読み上げ、振動、ライト、文字の表示）", settings.commands) {
+            onChange(settings.copy(commands = it))
+        }
+        SwitchSetting("USBシリアルを中継する", settings.serial.enabled) {
+            onChange(settings.copy(serial = settings.serial.copy(enabled = it)))
+        }
+        if (settings.serial.enabled) {
+            NumberSetting("ボーレート", settings.serial.baudRate.toDouble(), Modifier.fillMaxWidth()) {
+                onChange(settings.copy(serial = settings.serial.copy(baudRate = it.toInt())))
+            }
+        }
     }
 }
 
@@ -81,6 +94,14 @@ private fun CameraSettings(camera: CameraConfig, onChange: (CameraConfig) -> Uni
 
 @Composable
 internal fun SectionTitle(text: String) = Text(text, style = MaterialTheme.typography.titleMedium)
+
+@Composable
+internal fun SwitchSetting(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Switch(checked, onChange)
+        Text(label, Modifier.weight(1f))
+    }
+}
 
 @Composable
 internal fun SensorSetting(label: String, config: SensorConfig, onChange: (SensorConfig) -> Unit) {

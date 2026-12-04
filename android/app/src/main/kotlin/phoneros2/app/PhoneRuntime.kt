@@ -13,6 +13,7 @@ import phoneros2.ros.ZenohTransport
 import phoneros2.sensors.BatterySource
 import phoneros2.sensors.CameraOptions
 import phoneros2.sensors.CameraSource
+import phoneros2.sensors.CommandSource
 import phoneros2.sensors.DiagnosticsSource
 import phoneros2.sensors.GnssSource
 import phoneros2.sensors.IlluminanceSource
@@ -21,6 +22,7 @@ import phoneros2.sensors.ImuVariance
 import phoneros2.sensors.PhoneClock
 import phoneros2.sensors.SensorEnvironment
 import phoneros2.sensors.SensorUnavailable
+import phoneros2.sensors.SerialSource
 import phoneros2.sensors.ThermalGovernor
 import phoneros2.sensors.magneticFieldSource
 import phoneros2.sensors.opticalFrameOfLink
@@ -34,14 +36,22 @@ const val NODE_NAME = "phone_sensor_node"
 private fun CameraConfig.toOptions() =
     CameraOptions(lens, width, height, rateHz, jpegQuality, encoder, calibration?.toCalibration())
 
+/** 動いている間に起きたこと。どのスレッドからも呼ばれる。 */
+interface RuntimeListener {
+    fun onLink(state: LinkState)
+
+    /** 動かせなかったセンサとその理由など、利用者に知らせることの一覧。 */
+    fun onProblems(problems: List<String>)
+
+    /** PCから`cmd/display`で送られた文字。 */
+    fun onDisplay(text: String)
+}
+
 /** 動いている間だけ存在するもの（接続とセンサ）をまとめて持つ。 */
-class PhoneRuntime(context: Context, settings: Settings, onState: (LinkState) -> Unit) : AutoCloseable {
+class PhoneRuntime(context: Context, settings: Settings, private val listener: RuntimeListener) : AutoCloseable {
     private val resources = ArrayDeque<AutoCloseable>()
     private val link: RosLink
-    private val mutableProblems = CopyOnWriteArrayList<String>()
-
-    /** 動かせなかったセンサと、その理由。 */
-    val problems: List<String> get() = mutableProblems
+    private val problems = CopyOnWriteArrayList<String>()
 
     fun topicStats(): List<TopicStats> = link.stats()
 
@@ -53,13 +63,13 @@ class PhoneRuntime(context: Context, settings: Settings, onState: (LinkState) ->
             openTransport = { ZenohTransport.open(settings.router) },
             onState = {
                 Log.i(TAG, "接続: $it")
-                onState(it)
+                listener.onLink(it)
             }).also(resources::add)
         resources += NetworkWatcher(context) {
             Log.i(TAG, "ネットワークが替わったので、つなぎ直す")
             link.reconnect()
         }
-        startSensors(SensorEnvironment(context, link, clock, settings.deviceName, notice = mutableProblems::add), settings)
+        startSensors(SensorEnvironment(context, link, clock, settings.deviceName, notice = ::report), settings)
 
         link.start()
     }
@@ -76,8 +86,10 @@ class PhoneRuntime(context: Context, settings: Settings, onState: (LinkState) ->
         val camera = start(settings.camera.enabled) { CameraSource(env, settings.camera.toOptions()) }
         if (camera != null) resources += ThermalGovernor(env, camera, settings.camera.rateHz)
         publishStaticTransforms(env, settings, camera)
+        start(settings.commands) { CommandSource(env, camera, listener::onDisplay) }
+        start(settings.serial.enabled) { SerialSource(env, settings.serial.baudRate) }
         start(settings.battery) { BatterySource(env, it) }
-        start(settings.diagnostics) { DiagnosticsSource(env, settings.deviceName, it, ::problems) }
+        start(settings.diagnostics) { DiagnosticsSource(env, settings.deviceName, it) { problems } }
     }
 
     private fun publishStaticTransforms(env: SensorEnvironment, settings: Settings, camera: CameraSource?) {
@@ -99,10 +111,15 @@ class PhoneRuntime(context: Context, settings: Settings, onState: (LinkState) ->
         return try {
             open().also(resources::add)
         } catch (e: SensorUnavailable) {
-            Log.w(TAG, e.message!!)
-            mutableProblems += e.message!!
+            report(e.message!!)
             null
         }
+    }
+
+    private fun report(problem: String) {
+        Log.w(TAG, problem)
+        problems += problem
+        listener.onProblems(problems.toList())
     }
 
     /** 画面を消しても、CPUとWi-Fiを眠らせない。 */
