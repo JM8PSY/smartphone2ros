@@ -63,6 +63,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** 落ちた後に自動で再開したサービスは、画面に出てから呼び直すと、カメラと位置情報を使えるようになる。 */
+    override fun onStart() {
+        super.onStart()
+        if (PhoneService.status.value.running) PhoneService.start(this)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         applyDebugIntent(intent)

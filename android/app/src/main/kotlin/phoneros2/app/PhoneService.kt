@@ -1,6 +1,7 @@
 package phoneros2.app
 
 import android.Manifest
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -11,6 +12,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -41,10 +43,33 @@ class PhoneService : Service() {
             shutDown()
             return START_NOT_STICKY
         }
-        ServiceCompat.startForeground(
-            this, NOTIFICATION_ID, notification(mutableStatus.value.link), serviceTypes())
+        if (!enterForeground()) {
+            notifications.notify(STOPPED_NOTIFICATION_ID, stoppedNotification())
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        notifications.cancel(STOPPED_NOTIFICATION_ID)
         if (stopping) restartAfterStop = true else startRuntime()
         return START_STICKY
+    }
+
+    /**
+     * アプリが落ちて自動で再起動したときは、画面に出ていないので、カメラと位置情報の使用を断られる。
+     * 電池の最適化の対象なら、開始そのものも断られる。そのときはfalseを返す。
+     */
+    private fun enterForeground(): Boolean {
+        for (types in setOf(serviceTypes(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)) {
+            try {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(mutableStatus.value.link), types)
+                return true
+            } catch (e: SecurityException) {
+                Log.w(TAG, "カメラと位置情報は、アプリを開くまで使えない: ${e.message}")
+            } catch (e: ForegroundServiceStartNotAllowedException) {
+                Log.w(TAG, "自動では再開できない: ${e.message}")
+                return false
+            }
+        }
+        return false
     }
 
     private fun startRuntime() {
@@ -115,9 +140,19 @@ class PhoneService : Service() {
             .build()
     }
 
+    private fun stoppedNotification(): Notification = NotificationCompat.Builder(this, CHANNEL)
+        .setSmallIcon(R.drawable.ic_notification)
+        .setContentTitle("送信が止まりました")
+        .setContentText("アプリを開いて、開始を押してください")
+        .setContentIntent(
+            PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+        .setAutoCancel(true)
+        .build()
+
     companion object {
         private const val CHANNEL = "running"
         private const val NOTIFICATION_ID = 1
+        private const val STOPPED_NOTIFICATION_ID = 2
         private const val ACTION_STOP = "phoneros2.app.STOP"
 
         private val mutableStatus = MutableStateFlow(ServiceStatus())
