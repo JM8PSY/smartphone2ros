@@ -17,7 +17,7 @@ jobs:
           cache: gradle
       - name: golden payloadとの照合、単体テスト、ビルド
         working-directory: android
-        run: ./gradlew :core-cdr:test :core-ros:test :sensors:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug
+        run: ./gradlew :core-cdr:test :core-ros:test :sensors:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :sensors:lintDebug
 
   ros2:
     runs-on: ubuntu-24.04
