@@ -58,7 +58,8 @@ class GnssSource(private val env: SensorEnvironment, rateHz: Double, raw: Boolea
     private val measurements = object : GnssMeasurementsEvent.Callback() {
         override fun onGnssMeasurementsReceived(event: GnssMeasurementsEvent) {
             val clock = event.clock
-            val elapsed = if (clock.hasElapsedRealtimeNanos()) clock.elapsedRealtimeNanos else SystemClock.elapsedRealtimeNanos()
+            val reported = if (clock.hasElapsedRealtimeNanos()) clock.elapsedRealtimeNanos else null
+            val elapsed = plausibleElapsed(reported, SystemClock.elapsedRealtimeNanos())
             rawPublisher?.publish(event.toMessage(env.header(elapsed, "gnss_link")))
         }
     }

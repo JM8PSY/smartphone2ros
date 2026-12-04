@@ -52,4 +52,14 @@ class GnssMessagesTest {
         assertNull(reading.copy(bearingDegrees = null).toTwist(header)) // 動いているのに向きが不明
         assertNull(reading.copy(speed = null).toTwist(header))
     }
+
+    @Test
+    fun `a nonsensical measurement time is replaced by now`() {
+        // 起動からの時刻のつもりで、まったく違う基準の値を返す機種がある
+        val now = 5_000_000_000_000L
+        assertEquals(now - 300_000_000, plausibleElapsed(now - 300_000_000, now))
+        assertEquals(now, plausibleElapsed(1_700_000_000_000_000_000, now))
+        assertEquals(now, plausibleElapsed(12, now))
+        assertEquals(now, plausibleElapsed(null, now))
+    }
 }

@@ -113,10 +113,12 @@ class ArCoreSource(
                 env.context.getSystemService(CameraManager::class.java).getCameraCharacteristics(opened.cameraConfig.cameraId))
             Log.i(TAG, "ARCore: 画像${opened.cameraConfig.imageSize} 深度${opened.config.depthMode}")
             thread.handler.post(::step)
-        } catch (e: UnavailableException) {
-            env.notice("ARCore：使えません（${e.javaClass.simpleName}）")
-        } catch (e: CameraNotAvailableException) {
+        } catch (_: CameraNotAvailableException) {
             retryLater("カメラを使えない")
+        } catch (e: UnavailableException) {
+            giveUp(e)
+        } catch (e: RuntimeException) { // ARCoreの内部の失敗（FatalExceptionなど）
+            giveUp(e)
         }
     }
 
@@ -228,6 +230,13 @@ class ArCoreSource(
         return CameraCalibration(
             width, height, "plumb_bob", DoubleArray(5), intrinsics.toOutput(arrayWidth, arrayHeight, width, height),
         ).toCameraInfo(header, width, height)
+    }
+
+    /** 待っても直らない失敗。ほかのセンサは動かし続ける。 */
+    private fun giveUp(e: Exception) {
+        Log.e(TAG, "ARCore: 使えない", e)
+        env.notice("ARCore：この端末では使えません（${e.javaClass.simpleName}）")
+        closeSession()
     }
 
     private fun retryLater(reason: String) {

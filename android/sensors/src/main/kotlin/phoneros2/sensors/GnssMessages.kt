@@ -5,6 +5,7 @@ import phoneros2.cdr.NavSatFix
 import phoneros2.cdr.TwistWithCovariance
 import phoneros2.cdr.TwistWithCovarianceStamped
 import phoneros2.cdr.Vector3
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.sin
@@ -61,5 +62,11 @@ fun GnssReading.toTwist(header: Header): TwistWithCovarianceStamped? {
     return TwistWithCovarianceStamped(
         header, TwistWithCovariance(Vector3(speed * sin(bearing), speed * cos(bearing), 0.0), Vector3.ZERO, covariance))
 }
+
+/** 機種が返した時刻（起動からのナノ秒）。ないか、今と大きく違えば、今の時刻を使う。 */
+fun plausibleElapsed(reported: Long?, now: Long): Long =
+    if (reported != null && abs(now - reported) < MAX_REPORT_AGE_NANOS) reported else now
+
+private const val MAX_REPORT_AGE_NANOS = 10_000_000_000L
 
 private fun square(value: Double) = value * value
