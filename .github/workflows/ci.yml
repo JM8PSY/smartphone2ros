@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: golden payloadとの照合、単体テスト、ビルド
+        working-directory: android
+        run: ./gradlew :core-cdr:test :core-ros:test :sensors:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug
+
+  ros2:
+    runs-on: ubuntu-24.04
+    container: ros:jazzy
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: 依存パッケージ
+        run: |
+          apt-get update
+          apt-get install -y python3-pytest python3-xxhash python3-venv ros-jazzy-rmw-zenoh-cpp ros-jazzy-demo-nodes-cpp
+          rosdep update
+          rosdep install --from-paths ros2_ws/src --ignore-src -y --skip-keys rviz2
+      - name: ros2_wsのビルド
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          cd ros2_ws && colcon build
+      - name: tools/ と ros2_ws のテスト、本物のROS 2との照合
+        shell: bash
+        env:
+          RMW_IMPLEMENTATION: rmw_zenoh_cpp
+        run: |
+          python3 -m venv --system-site-packages /tmp/venv
+          /tmp/venv/bin/pip install eclipse-zenoh==1.10.2
+          source /opt/ros/jazzy/setup.bash
+          source ros2_ws/install/setup.bash
+          /tmp/venv/bin/python -m pytest
+          /tmp/venv/bin/python -m pytest tools/interop

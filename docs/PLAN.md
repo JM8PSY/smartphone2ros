@@ -94,12 +94,12 @@ frame_idの接頭辞は `<device_name>_`。
 - アプリを終了するとノードが一覧から消える（livelinessの取り消し）
 
 ### Phase 2：基本センサとフォアグラウンドサービス
-- [ ] `ForegroundService`（type：`location|dataSync`）とWakeLock。画面を消しても送信が続くこと
-- [ ] SensorManagerでIMU、磁気、気圧、照度、回転ベクトルを取る。200Hzを超える場合は`HIGH_SAMPLING_RATE_SENSORS`権限を使う
-- [ ] Imuは、加速度とジャイロを最も近いタイムスタンプ同士で組み合わせる（またはジャイロ基準で補間する）。共分散は既定値を設定で変えられるようにする
-- [ ] **時刻**：`SensorEvent.timestamp`（elapsedRealtimeNanos基準）をROS時刻に変換する。起動時と定期的に`SystemClock.elapsedRealtimeNanos()`と`System.currentTimeMillis()`の対応を取り、オフセットを平滑化する
-- [ ] GNSS：FusedではなくLocationManagerの`GPS_PROVIDER`。NavSatFixの共分散はaccuracyから作る
-- [ ] 送信はセンサごとに専用スレッドで行い、詰まったら古いものを捨てる（best effort）
+- [x] `ForegroundService`（type：`location|dataSync`）とWakeLock。画面を消しても送信が続くこと
+- [x] SensorManagerでIMU、磁気、気圧、照度、回転ベクトルを取る。200Hzを超える場合は`HIGH_SAMPLING_RATE_SENSORS`権限を使う
+- [x] Imuは、加速度とジャイロを最も近いタイムスタンプ同士で組み合わせる（またはジャイロ基準で補間する）。共分散は既定値を設定で変えられるようにする
+- [x] **時刻**：`SensorEvent.timestamp`（elapsedRealtimeNanos基準）をROS時刻に変換する。起動時と定期的に`SystemClock.elapsedRealtimeNanos()`と`System.currentTimeMillis()`の対応を取り、オフセットを平滑化する
+- [x] GNSS：FusedではなくLocationManagerの`GPS_PROVIDER`。NavSatFixの共分散はaccuracyから作る
+- [x] 送信はセンサごとに専用スレッドで行い、詰まったら古いものを捨てる（best effort）
 
 **完了条件**
 - `ros2 topic hz`でimu/dataが200Hz±5%で安定（5分間）
@@ -107,33 +107,33 @@ frame_idの接頭辞は `<device_name>_`。
 - 画面を消して10分たっても途切れない
 
 ### Phase 3：カメラとキャリブレーション情報
-- [ ] Camera2で超広角を640x480から1280x720、JPEGで送る（エンコードはハードウェア優先。品質とレートは設定で変える）
-- [ ] 画像のタイムスタンプは`SENSOR_TIMESTAMP`。`SENSOR_INFO_TIMESTAMP_SOURCE`がREALTIMEかどうかで変換方法を変える
-- [ ] CameraInfo：`LENS_INTRINSIC_CALIBRATION`と`LENS_DISTORTION`から作り、出力解像度に合わせてスケールする。値が取れない場合はPCで`camera_calibration`を使って校正し、その結果を読み込めるようにする
-- [ ] `/tf_static`：`base_link`→`imu_link`→`camera_link`。`LENS_POSE_*`が取れれば使い、取れなければ設定値
+- [x] Camera2で超広角を640x480から1280x720、JPEGで送る（エンコードはハードウェア優先。品質とレートは設定で変える）
+- [x] 画像のタイムスタンプは`SENSOR_TIMESTAMP`。`SENSOR_INFO_TIMESTAMP_SOURCE`がREALTIMEかどうかで変換方法を変える
+- [x] CameraInfo：`LENS_INTRINSIC_CALIBRATION`と`LENS_DISTORTION`から作り、出力解像度に合わせてスケールする。値が取れない場合はPCで`camera_calibration`を使って校正し、その結果を読み込めるようにする
+- [x] `/tf_static`：`base_link`→`imu_link`→`camera_link`。`LENS_POSE_*`が取れれば使い、取れなければ設定値
 
 **完了条件**：`rqt_image_view`で15Hz以上、遅延0.3秒未満（画面にストップウォッチを映して測る）。camera_infoの値が妥当であること。
 
 ### Phase 4：設定、運用、複数台
-- [ ] 設定画面：ルータのエンドポイント、domain_id、名前空間、センサごとのON/OFFとレート
-- [ ] QRコードで設定を読み込む（PC側に設定JSONからQRを作るスクリプトを置く）
-- [ ] ネットワークが切り替わったとき（Wi-Fi⇔LTE）の自動再接続。Tailscale経由の接続を確認する
-- [ ] BatteryStateと、温度や送信レート、ドロップ数を`/diagnostics`に出す。熱スロットリングを検知したらカメラのレートを自動で下げる
-- [ ] `ros2_ws/src/phone_sensor_bringup`：zenohdの設定、rvizの設定、複数台向けのlaunch
+- [x] 設定画面：ルータのエンドポイント、domain_id、名前空間、センサごとのON/OFFとレート
+- [x] QRコードで設定を読み込む（PC側に設定JSONからQRを作るスクリプトを置く）
+- [x] ネットワークが切り替わったとき（Wi-Fi⇔LTE）の自動再接続。Tailscale経由の接続を確認する
+- [x] BatteryStateと、温度や送信レート、ドロップ数を`/diagnostics`に出す。熱スロットリングを検知したらカメラのレートを自動で下げる
+- [x] `ros2_ws/src/phone_sensor_bringup`：zenohdの設定、rvizの設定、複数台向けのlaunch
 
 **完了条件**：2台（なければ1台＋エミュレータ）を別々の名前空間で同時に動かせる。Wi-FiをOFFにしてLTEに切り替えたら30秒以内に復帰する。
 
 ### Phase 5：逆方向（購読と出力）
-- [ ] `core-ros`にSubscription（MS）を追加する
-- [ ] `cmd/say`（TTS）、`cmd/vibrate`、`cmd/display`（画面に文字を出す）、`cmd/torch`
-- [ ] USB-OTGシリアル中継（usb-serial-for-android）：`serial/tx`で受けたバイト列をマイコンに送り、マイコンからの受信は`serial/rx`に出す。ボーレートは設定で決める
+- [x] `core-ros`にSubscription（MS）を追加する
+- [x] `cmd/say`（TTS）、`cmd/vibrate`、`cmd/display`（画面に文字を出す）、`cmd/torch`
+- [x] USB-OTGシリアル中継（usb-serial-for-android）：`serial/tx`で受けたバイト列をマイコンに送り、マイコンからの受信は`serial/rx`に出す。ボーレートは設定で決める
 
 **完了条件**：PCから`ros2 topic pub`で端末がしゃべる。Arduinoのエコーバックが`serial/rx`に返ってくる。
 
 ### Phase 6：拡張センサ
-- [ ] ARCore：姿勢（PoseStamped、Odometry）、Depth API（16UC1）。ARCore使用中はCamera2と共有カメラ設定にする
-- [ ] BLEスキャンとWi-Fiスキャン：`phone_sensor_msgs`（独自msg）をPC側に作ってビルドし、型ハッシュを`tools/typehash`で取り込む
-- [ ] GNSSの生データ（`GnssMeasurementsEvent`）は、余裕があれば独自msgで出す
+- [x] ARCore：姿勢（PoseStamped、Odometry）、Depth API（16UC1）。ARCore使用中はCamera2と共有カメラ設定にする
+- [x] BLEスキャンとWi-Fiスキャン：`phone_sensor_msgs`（独自msg）をPC側に作ってビルドし、型ハッシュを`tools/typehash`で取り込む
+- [x] GNSSの生データ（`GnssMeasurementsEvent`）は、余裕があれば独自msgで出す
 
 **完了条件**：rviz2でARCoreの軌跡が端末の動きと一致する。BLEビーコンのRSSIがトピックで見える。
 

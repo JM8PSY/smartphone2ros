@@ -1,0 +1,29 @@
+# Phase 2：IMU、GNSS、画面を消しても続くこと
+
+[共通の準備](README.md#共通の準備)をしてから始める。
+
+- [ ] **200Hz±5%で5分間**（エミュレータは100Hzまでなので、実機でしか確かめられない）
+
+  ```bash
+  ros2 run phone_sensor_bringup measure -n /phone/pixel7a -d 300 --adb <端末番号> --expect "imu/data=200±5%" --max-gap imu/data=0.5
+  ```
+
+  最後に「合格」と出ること。結果：
+
+- [ ] **姿勢が端末の回転についてくる**
+
+  ```bash
+  ros2 launch phone_sensor_bringup phones.launch.py devices:=pixel7a router:=false
+  ```
+
+  1. 机に平らに置く：`pixel7a_imu_link` の青（z）が上を向く
+  2. 右に傾ける、手前に起こす、その場で回す：軸が同じ向きに、遅れずに動く
+  3. 画面の上（緑、y）を北に向ける：緑がrvizのy軸（北）を向く。磁気が乱れている場所ではずれる
+
+  結果：
+
+- [ ] **画面を消して10分たっても途切れない**（エミュレータでは、Dozeに入れて確認済み）。
+  電源ボタンで画面を消し、USBを抜いてWi-Fiでつないだ状態で、上のmeasureを `-d 600 --max-gap imu/data=1` にして実行する。結果：
+
+- [ ] **GNSS**：屋外に5分置き、`ros2 topic echo --once /phone/pixel7a/gnss/fix` の緯度と経度が地図と合う。
+  歩くと `gnss/vel` の `x`（東）と `y`（北）が進む向きと合う。結果：

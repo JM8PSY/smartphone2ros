@@ -1,0 +1,91 @@
+# トピック一覧
+
+名前空間は、既定で `/phone/<端末名>`（例 `/phone/pixel7a`）。ノード名は `phone_sensor_node`。
+`/` で始まるものは、名前空間の外に出る。frame_idには `<端末名>_` が付く（例 `pixel7a_imu_link`）。
+
+## スマホが出すもの
+
+| トピック | 型 | 既定のレート | QoS | 既定 |
+|---|---|---|---|---|
+| `imu/data` | sensor_msgs/Imu（姿勢付き） | 200Hz | SensorData | ON |
+| `imu/data_raw` | sensor_msgs/Imu（姿勢なし。`orientation_covariance[0]` が-1） | 200Hz | SensorData | ON |
+| `mag` | sensor_msgs/MagneticField | 50Hz | SensorData | ON |
+| `pressure` | sensor_msgs/FluidPressure | 10Hz | SensorData | ON |
+| `illuminance` | sensor_msgs/Illuminance | 5Hz | SensorData | ON |
+| `gnss/fix` | sensor_msgs/NavSatFix | 1Hz | SensorData | ON |
+| `gnss/vel` | geometry_msgs/TwistWithCovarianceStamped | 1Hz | SensorData | ON |
+| `gnss/raw` | phone_sensor_msgs/GnssRaw | 1Hz | SensorData | OFF |
+| `camera/image_raw/compressed` | sensor_msgs/CompressedImage（JPEG） | 15Hz | SensorData | ON |
+| `camera/camera_info` | sensor_msgs/CameraInfo | 画像と同じ | SensorData | ON |
+| `arcore/pose` | geometry_msgs/PoseStamped | 30Hz | SensorData | OFF |
+| `arcore/odom` | nav_msgs/Odometry | 30Hz | SensorData | OFF |
+| `arcore/depth` | sensor_msgs/Image（16UC1、ミリメートル） | 10Hz | SensorData | OFF |
+| `arcore/camera_info` | sensor_msgs/CameraInfo（深度画像の内部パラメータ） | 深度と同じ | SensorData | OFF |
+| `ble/scan` | phone_sensor_msgs/BleScan | 1Hz | 既定 | OFF |
+| `wifi/scan` | phone_sensor_msgs/WifiScan | 新しい結果が出たとき | 既定 | OFF |
+| `serial/rx` | std_msgs/UInt8MultiArray | 届いたとき | 既定 | OFF |
+| `battery` | sensor_msgs/BatteryState | 1Hz | 既定 | ON |
+| `/diagnostics` | diagnostic_msgs/DiagnosticArray | 1Hz | 既定 | ON |
+| `/tf_static` | tf2_msgs/TFMessage | 起動時 | TRANSIENT_LOCAL | ON |
+| `/tf` | tf2_msgs/TFMessage（`arcore_odom`→`base_link`） | 30Hz | 既定 | OFF |
+
+QoSの「SensorData」はBEST_EFFORTで深さ5、「既定」はRELIABLEで深さ10。SensorDataのトピックは、
+購読側もBEST_EFFORTにする（rclpyなら `qos_profile_sensor_data`）。rmw_zenohではRELIABLEで購読しても届くが、
+ほかのrmwではつながらない組み合わせなので、頼らないほうがよい。
+
+## スマホが受けるもの
+
+| トピック | 型 | 動き |
+|---|---|---|
+| `cmd/say` | std_msgs/String | 読み上げる。空なら止める |
+| `cmd/vibrate` | std_msgs/Int32 | その長さ（ミリ秒、最大10秒）だけ振動する。0以下なら止める |
+| `cmd/torch` | std_msgs/Bool | ライトを点ける、消す |
+| `cmd/display` | std_msgs/String | アプリの画面に大きく出す。空なら消す |
+| `serial/tx` | std_msgs/UInt8MultiArray | USBシリアルに送る（設定でONにしたとき） |
+
+```bash
+ros2 topic pub --once /phone/pixel7a/cmd/say std_msgs/msg/String "{data: 充電してください}"
+```
+
+## 座標系（TF）
+
+```
+base_link ─ imu_link ─┬─ gnss_link
+                      └─ camera_link ─ camera_optical_frame
+arcore_odom ─ base_link   （ARCoreを使い、TFを出す設定にしたとき）
+```
+
+- `imu_link`：Androidの端末座標。画面の右がx、上がy、手前がz。`base_link` から見た取り付け位置は、設定の `mount` で決める
+- `camera_link`：カメラの前がx、左がy、上がz（REP-103）。`camera_optical_frame` は、画像の右がx、下がy、奥がz。画像の `frame_id` はこちら
+- 画像は受光面の向きのまま送るので、端末を縦に持つと横倒しになる。向きはTFが表している
+- `imu/data` の姿勢は、東がx、北がy、上がz（北は磁北）
+- `arcore_odom`：ARCoreを始めた場所が原点。zは重力の逆向き、xは始めたときに背面カメラが向いていた方向（水平にしたもの）
+
+## 単位と、分からない値
+
+- 時刻は、すべてセンサが測った時刻（`header.stamp`）。端末の時計を使うので、PCとのずれは別に測る（`measure --adb`）
+- `gnss/fix` の高さは、WGS84楕円体からの高さ（海抜ではない）。共分散は、端末が出す68%の精度から計算する
+- `gnss/vel` は、東がx、北がyの対地速度。上下と回転は測っていないので、分散に大きな値（1e6）を入れてある
+- `camera_info` のKがすべて0なら、校正していないという意味
+- `battery` の、端末が教えてくれない項目はNaN
+
+## 設定の項目（QRコードやadbで渡すJSON）
+
+書いた項目だけが変わる。例：`{"router":"tcp/192.168.1.10:7447","imu":{"rateHz":100},"gnss":{"enabled":false}}`
+
+| 項目 | 既定 | 説明 |
+|---|---|---|
+| `router` | なし | Zenohルータ。`tcp/<アドレス>:7447` |
+| `domainId` | 0 | `ROS_DOMAIN_ID` と同じ値 |
+| `deviceName` | 機種名から作る | 名前空間とframe_idに使う |
+| `namespace` | 空 | 空なら `/phone/<deviceName>` |
+| `imu`、`mag`、`pressure`、`illuminance`、`gnss`、`battery`、`diagnostics`、`ble`、`wifi` | 上の表 | `{"enabled":真偽,"rateHz":数}` |
+| `imuVariance` | | `orientation`（rad²）、`angularVelocity`、`linearAcceleration` の分散 |
+| `gnssRaw` | false | `gnss/raw` を出す |
+| `camera` | | `enabled`、`rateHz`、`lens`（`ultra_wide`、`main`、`front`）、`width`、`height`、`jpegQuality`、`encoder`（`auto`、`hardware`、`software`）、`calibration`、`pose` |
+| `camera.calibration` | null | `make_qr --calibration` が作る校正値 |
+| `camera.pose` | null | `imu_link` から見た `camera_link`。`x`、`y`、`z`（m）と `roll`、`pitch`、`yaw`（度） |
+| `arcore` | | `enabled`、`depthRateHz`（0なら出さない）、`publishTf` |
+| `commands` | true | `cmd/` を受け付ける |
+| `serial` | | `enabled`、`baudRate` |
+| `mount` | 原点 | `base_link` から見た `imu_link`。項目は `camera.pose` と同じ |
