@@ -18,6 +18,11 @@ dependencies {
     testRuntimeOnly(libs.junit.launcher)
 }
 
+// goldenはcore-cdrと共有する
+sourceSets.test {
+    resources.srcDir(project(":core-cdr").file("src/test/resources"))
+}
+
 tasks.test {
     useJUnitPlatform()
 }
