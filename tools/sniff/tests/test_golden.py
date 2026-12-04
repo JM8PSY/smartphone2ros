@@ -20,11 +20,13 @@ class Cdr:
     def __init__(self):
         self.body = bytearray()
         self.padding = []  # ペイロード先頭からの位置
+        self.padded_sizes = set()  # 実際に詰め物が要った型のサイズ
 
     def prim(self, fmt, *values):
         size = struct.calcsize("<" + fmt)
         for v in values:
             while len(self.body) % size:
+                self.padded_sizes.add(size)
                 self.padding.append(4 + len(self.body))
                 self.body.append(0)
             self.body += struct.pack("<" + fmt, v)
@@ -80,18 +82,29 @@ def encode(ros_type, m):
             c.xyz(t["transform"]["rotation"], "xyzw")
     else:
         raise AssertionError(f"未対応の型: {ros_type}")
-    return c.payload(), c.padding
+    return c
 
 
 @pytest.fixture(params=NAMES)
 def golden(request):
-    return json.loads((GOLDEN / f"{request.param}.json").read_text(encoding="utf-8"))
+    return load(request.param)
+
+
+def load(name):
+    return json.loads((GOLDEN / f"{name}.json").read_text(encoding="utf-8"))
 
 
 def test_payload_matches_independent_cdr_encoding(golden):
-    payload, padding = encode(golden["ros_type"], golden["message"])
-    assert payload.hex() == golden["payload"]
-    assert padding == golden["padding"]
+    cdr = encode(golden["ros_type"], golden["message"])
+    assert cdr.payload().hex() == golden["payload"]
+    assert cdr.padding == golden["padding"]
+
+
+def test_goldens_exercise_the_alignment_of_every_primitive_size():
+    # どれかが欠けると、そのサイズのアラインメントを忘れた実装でもgoldenを全部通ってしまう
+    goldens = [load(name) for name in NAMES]
+    sizes = set().union(*(encode(g["ros_type"], g["message"]).padded_sizes for g in goldens))
+    assert sizes == {2, 4, 8}
 
 
 def test_attachment_gid_matches_the_publisher_token(golden):

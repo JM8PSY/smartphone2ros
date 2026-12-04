@@ -1,10 +1,10 @@
 {
   "ros_type": "std_msgs/msg/Header",
   "key": "0/phone/pixel7a/golden/header/std_msgs::msg::dds_::Header_/RIHS01_f49fb3ae2cf070f793645ff749683ac6b06203e41c891e17701b1cb597ce6a01",
-  "node_liveliness": "@ros2_lv/0/33059d68bf74b354e1b45e0dc8380d65/0/0/NN/%/%phone%pixel7a/phone_sensor_node",
-  "liveliness": "@ros2_lv/0/33059d68bf74b354e1b45e0dc8380d65/0/4/MP/%/%phone%pixel7a/phone_sensor_node/%phone%pixel7a%golden%header/std_msgs::msg::dds_::Header_/RIHS01_f49fb3ae2cf070f793645ff749683ac6b06203e41c891e17701b1cb597ce6a01/::,10:,:,:,,",
+  "node_liveliness": "@ros2_lv/0/10f8c60bb93880b5fe6d48908d8d80c2/0/0/NN/%/%phone%pixel7a/phone_sensor_node",
+  "liveliness": "@ros2_lv/0/10f8c60bb93880b5fe6d48908d8d80c2/0/4/MP/%/%phone%pixel7a/phone_sensor_node/%phone%pixel7a%golden%header/std_msgs::msg::dds_::Header_/RIHS01_f49fb3ae2cf070f793645ff749683ac6b06203e41c891e17701b1cb597ce6a01/::,10:,:,:,,",
   "adv_liveliness": [],
-  "attachment": "010000000000000084d20aad481aee1810b9810e147ce8282c30c155ec47aab06e",
+  "attachment": "0100000000000000708cca48ec1aee181089559cf9a72957e653a8f005c35e5c3a",
   "encoding": "zenoh/bytes",
   "congestion_control": "DROP",
   "priority": "DATA",

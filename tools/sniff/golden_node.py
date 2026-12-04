@@ -41,7 +41,7 @@ MESSAGES = [
         linear_acceleration=Vector3(x=0.5, y=-0.25, z=9.80665),
         linear_acceleration_covariance=covariance(100.0))),
     ("gnss/fix", qos_profile_sensor_data, NavSatFix(
-        header=header("pixel7a_gnss"),
+        header=header("pixel7a_gnss_link"),
         status=NavSatStatus(
             status=NavSatStatus.STATUS_SBAS_FIX,
             service=NavSatStatus.SERVICE_GPS | NavSatStatus.SERVICE_GALILEO),

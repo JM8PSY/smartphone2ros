@@ -55,24 +55,25 @@ Phase 0で、本物の `rmw_zenoh_cpp` ノードをキャプチャして確か�
 
 ```
 @ros2_lv/<domain_id>/<session_id>/<node_id>/<node_id>/NN/<enclave>/<namespace>/<node_name>
-@ros2_lv/0/33059d68bf74b354e1b45e0dc8380d65/0/0/NN/%/%phone%pixel7a/phone_sensor_node
+@ros2_lv/0/10f8c60bb93880b5fe6d48908d8d80c2/0/0/NN/%/%phone%pixel7a/phone_sensor_node
 ```
 
 Publisher（MP）とSubscription（MS）（13要素）：
 
 ```
 @ros2_lv/<domain_id>/<session_id>/<node_id>/<entity_id>/<MP|MS>/<enclave>/<namespace>/<node_name>/<トピック名>/<型名>/<型ハッシュ>/<qos>
-@ros2_lv/0/33059d68bf74b354e1b45e0dc8380d65/0/5/MP/%/%phone%pixel7a/phone_sensor_node/%phone%pixel7a%imu%data/sensor_msgs::msg::dds_::Imu_/RIHS01_7d9a…0b5b/2::,5:,:,:,,
+@ros2_lv/0/10f8c60bb93880b5fe6d48908d8d80c2/0/5/MP/%/%phone%pixel7a/phone_sensor_node/%phone%pixel7a%imu%data/sensor_msgs::msg::dds_::Imu_/RIHS01_7d9a…0b5b/2::,5:,:,:,,
 ```
 
 - `session_id` はZenohのセッションID（ZID）の文字列表現。**先頭のゼロが詰められるので、32桁とは限らない**
   （31桁のZIDでもROS 2側に正しく認識された）。桁をそろえず、ライブラリの `toString()` をそのまま使う
 - `node_id` と `entity_id` は10進数。本物のノードはセッション内で1つの通し番号を使い、ノード自身は0だった。
-  連番である必要はなく、同じセッションの中で重ならなければよい
+  連番である必要はない（ノード42、Publisher 977でも正しく認識された）。同じセッションの中で重ならないように振る
 - enclaveは既定で `%`（`/` を置き換えたもの）
 - 名前空間とトピック名の `/` は `%` に置き換える。先頭の `/` も `%` になる。
   ルート名前空間は `%`。ノード名には `/` が付かない
-- セッションを閉じるかtokenを取り消すと、`ros2 node list` から消える
+- tokenを取り消す、セッションを閉じる、プロセスを強制終了する、のどれでも `ros2 node list` から消える
+  （後の2つは、約1秒後の確認で消えていた）。ネットワークが切れた場合に消えるまでの時間は測っていない
 
 ### QoS文字列 ［実測］
 
@@ -81,6 +82,7 @@ Publisher（MP）とSubscription（MS）（13要素）：
 ```
 
 **rmw_zenohの既定値と同じ項目は空にする。** 既定値は、RELIABLE、VOLATILE、KEEP_LAST、深さ42、期限はすべて無限［ソース］。
+lifespanの位置は `/rosout` の `:1:,1000:,:10,0:,,`（10秒）で確かめた。deadlineとlivelinessの位置は［ソース］（値が入った例を取っていない）。
 
 | QoS | 文字列 | キャプチャ元 |
 |---|---|---|
@@ -120,12 +122,16 @@ publishごとに付ける。長さは必ず33バイト。
 - 文字列：長さ（uint32、**終端のNULを含む**）＋UTF-8のバイト列＋`00`
 - 可変長配列：要素数（uint32）＋要素。固定長配列（共分散の `float64[9]` など）に要素数は付かない
 - 入れ子の構造体に区切りはなく、中身がそのまま続く。末尾にも詰め物は付かない
+- Zenohのタイムスタンプ（attachmentの送信時刻とは別）は、本物のノードは自分で付けている。
+  スマホでは付けなくてよい。付ける設定をしていない偽スマホでも、`/tf_static` を含めて受信できた
 - Zenoh側の属性：encodingは `zenoh/bytes`、congestion controlはDROP、priorityはDATA、expressはfalse
 
 ### パディングの中身は不定 ［実測］
 
 **本物のrmw_zenohは、アラインメントの詰め物を初期化しない。** 同じImuを送り続けても、`frame_id` の後の3バイトは
 `6f6e65`、`6c696e`、`000000` のように毎回変わった。受信側はこの部分を読み飛ばす。
+
+詰め物の位置は `frame_id` の長さで変わる。goldenは、2、4、8バイトのアラインメントがすべて1回以上出るように値を選んである。
 
 そのためgoldenの `payload` は、**パディングだけをゼロに揃えてある**（それ以外はキャプチャしたまま）。
 揃えた位置は `padding` にペイロード先頭からの位置で書いてある。
@@ -136,7 +142,8 @@ Kotlin側はパディングをゼロで埋めれば、goldenとバイト単位�
 - 信頼性はPublisherの宣言時に、QoSに合わせてRELIABLEかBEST_EFFORTを指定する［ソース］
 - congestion controlは、RELIABLEかつKEEP_ALLのときだけBLOCKになる。スマホはKEEP_ALLを使わないので、常にDROPでよい［ソース］
 - **TRANSIENT_LOCAL（`/tf_static`）は、通常のPublisherでは動かない。AdvancedPublisherが要る（Phase 3）**［実測］
-  - 設定は、cache（最大数はQoSの深さ）、publisher detection、sample miss detection（sporadic heartbeat）［ソース］
+  - 設定は、cache（最大数はQoSの深さ）、publisher detection、sample miss detection（sporadic heartbeat、**500ミリ秒**）［ソース］。
+    zenoh-kotlinの `SporadicHeartbeat` の既定値は0なので、500を明示する
   - 送信を1回だけにして後から購読したところ、AdvancedPublisherでは届き、通常のPublisherでは届かなかった
   - `<データのキー>/@adv/pub/<ZID>/<番号>/_` というtokenが増えるが、これはZenohが自動で出す。自分で作る必要はない
 - `@` で始まる要素は `**` に一致しない。`@ros2_lv/**` や `**/@adv/**` は個別に購読する
@@ -168,7 +175,15 @@ rosenv python tools/typehash/generate.py                 # TypeHashes.ktの生�
 rosenv python -m pytest                                  # tools/ のテスト
 ```
 
-Ubuntuでは、ROS 2の環境を読み込んだうえで `pip install eclipse-zenoh==1.10.2 xxhash` を入れれば、同じスクリプトが動く想定（未確認）。
+Ubuntuでは、ROS 2の環境を読み込み、`python3 -m venv --system-site-packages` で作った仮想環境に
+`eclipse-zenoh==1.10.2`、`xxhash`、`pytest` を入れれば、同じスクリプトが動く想定（未確認）。
+
+ツールの既知の制限：
+
+- `padding.py` は、NaNを含むメッセージのパディングを見つけられない。BatteryState（Phase 4）のgoldenを取るときは、NaNを使わないか、先に直す
+- `capture_golden.py` の「ルータがすでに動いていないか」の確認はIPv4だけを見る。Windowsで既定の（IPv6だけの）ルータが動いていても気づかない
+- `capture_golden.py` はlistenerの起動を確認しない。起動に失敗すると `listener_subscription.txt` が空になる
+- goldenの種類を増やすときは、`capture_golden.py` の `CASES` と `tests/test_golden.py` の `NAMES` の両方に足す
 
 この環境だけの問題：
 

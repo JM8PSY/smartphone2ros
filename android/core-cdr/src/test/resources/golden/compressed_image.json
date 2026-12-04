@@ -1,10 +1,10 @@
 {
   "ros_type": "sensor_msgs/msg/CompressedImage",
   "key": "0/phone/pixel7a/camera/image_raw/compressed/sensor_msgs::msg::dds_::CompressedImage_/RIHS01_15640771531571185e2efc8a100baf923961a4d15d5569652e6cb6691e8e371a",
-  "node_liveliness": "@ros2_lv/0/33059d68bf74b354e1b45e0dc8380d65/0/0/NN/%/%phone%pixel7a/phone_sensor_node",
-  "liveliness": "@ros2_lv/0/33059d68bf74b354e1b45e0dc8380d65/0/7/MP/%/%phone%pixel7a/phone_sensor_node/%phone%pixel7a%camera%image_raw%compressed/sensor_msgs::msg::dds_::CompressedImage_/RIHS01_15640771531571185e2efc8a100baf923961a4d15d5569652e6cb6691e8e371a/2::,5:,:,:,,",
+  "node_liveliness": "@ros2_lv/0/10f8c60bb93880b5fe6d48908d8d80c2/0/0/NN/%/%phone%pixel7a/phone_sensor_node",
+  "liveliness": "@ros2_lv/0/10f8c60bb93880b5fe6d48908d8d80c2/0/7/MP/%/%phone%pixel7a/phone_sensor_node/%phone%pixel7a%camera%image_raw%compressed/sensor_msgs::msg::dds_::CompressedImage_/RIHS01_15640771531571185e2efc8a100baf923961a4d15d5569652e6cb6691e8e371a/2::,5:,:,:,,",
   "adv_liveliness": [],
-  "attachment": "01000000000000005cee0cad481aee181076f6d1655faf91f31026b504c83c0543",
+  "attachment": "01000000000000001c8ecc48ec1aee181016a49e5e78861d7c0f478a38d4349330",
   "encoding": "zenoh/bytes",
   "congestion_control": "DROP",
   "priority": "DATA",
