@@ -1,0 +1,53 @@
+package phoneros2.app
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class SettingsTest {
+    private val valid = Settings(router = "tcp/192.168.1.10:7447", deviceName = "pixel7a")
+
+    @Test
+    fun `namespace follows the device name unless it is set`() {
+        assertEquals("/phone/pixel7a", valid.effectiveNamespace)
+        assertEquals("/robot1", valid.copy(namespace = "/robot1").effectiveNamespace)
+    }
+
+    @Test
+    fun `accepts the routers people actually use`() {
+        listOf("tcp/192.168.1.10:7447", "tcp/my-pc.tailnet.ts.net:7447", "tcp/[fd7a:115c::1]:7447", "udp/10.0.0.1:7447")
+            .forEach { assertEquals(emptyList<String>(), valid.copy(router = it).problems(), it) }
+    }
+
+    @Test
+    fun `explains what is wrong`() {
+        listOf("", "192.168.1.10", "tcp/192.168.1.10", "tcp/a b:7447", "tcp/x:7447\"]}", "tcp/x:99999").forEach {
+            assertTrue(valid.copy(router = it).problems().single().contains("ルータ"), it)
+        }
+        assertTrue(valid.copy(domainId = 233).problems().single().contains("domain"))
+        assertTrue(valid.copy(deviceName = "7a").problems().single().contains("端末名"))
+        assertTrue(valid.copy(namespace = "robot").problems().single().contains("名前空間"))
+    }
+
+    @Test
+    fun `survives a round trip and ignores keys from a newer version`() {
+        assertEquals(valid, Settings.fromJson(valid.toJson()))
+        assertEquals(valid, Settings.fromJson("""{"router":"tcp/192.168.1.10:7447","deviceName":"pixel7a","future":1}"""))
+    }
+
+    @Test
+    fun `broken JSON is null, not a crash`() {
+        assertNull(Settings.fromJson("{"))
+        assertNull(Settings.fromJson("""{"domainId":"x"}"""))
+    }
+
+    @Test
+    fun `device name is derived from the model`() {
+        assertEquals("pixel7a", deviceNameFromModel("Pixel 7a"))
+        assertEquals("sm_s918b", deviceNameFromModel("SM-S918B"))
+        assertEquals("sdk_gphone64_x86_64", deviceNameFromModel("sdk_gphone64__x86_64_"))
+        assertEquals("phone_2201117ty", deviceNameFromModel("2201117TY"))
+        assertEquals("phone", deviceNameFromModel("日本"))
+    }
+}

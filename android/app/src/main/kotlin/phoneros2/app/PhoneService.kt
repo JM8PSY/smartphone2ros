@@ -1,0 +1,111 @@
+package phoneros2.app
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import phoneros2.ros.LinkState
+import kotlin.concurrent.thread
+
+/** 画面を閉じても送信を続けるためのForegroundService。 */
+class PhoneService : Service() {
+    private var runtime: PhoneRuntime? = null
+    private lateinit var notifications: NotificationManager
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        notifications = getSystemService(NotificationManager::class.java)
+        notifications.createNotificationChannel(
+            NotificationChannel(CHANNEL, "送信中の表示", NotificationManager.IMPORTANCE_LOW))
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            shutDown()
+            return START_NOT_STICKY
+        }
+        ServiceCompat.startForeground(
+            this, NOTIFICATION_ID, notification(LinkState.Connecting),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        if (runtime == null) {
+            mutableStatus.value = ServiceStatus(running = true)
+            runtime = PhoneRuntime(SettingsStore(this).load(), ::onLinkState)
+        }
+        return START_STICKY
+    }
+
+    private fun onLinkState(state: LinkState) {
+        mutableStatus.value = mutableStatus.value.copy(link = state)
+        if (state != LinkState.Stopped) notifications.notify(NOTIFICATION_ID, notification(state))
+    }
+
+    private fun shutDown() {
+        val stopping = runtime
+        runtime = null
+        thread(name = "shutdown") {
+            stopping?.close()
+            mutableStatus.value = ServiceStatus()
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
+
+    override fun onDestroy() {
+        if (runtime != null) shutDown() // 設定アプリなど、外から止められたとき
+    }
+
+    private fun notification(state: LinkState): Notification {
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getService(
+            this, 1, Intent(this, PhoneService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(state.describe())
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addAction(0, "停止", stop)
+            .build()
+    }
+
+    companion object {
+        private const val CHANNEL = "running"
+        private const val NOTIFICATION_ID = 1
+        private const val ACTION_STOP = "phoneros2.app.STOP"
+
+        private val mutableStatus = MutableStateFlow(ServiceStatus())
+        val status: StateFlow<ServiceStatus> = mutableStatus.asStateFlow()
+
+        fun start(context: Context) =
+            ContextCompat.startForegroundService(context, Intent(context, PhoneService::class.java))
+
+        fun stop(context: Context) {
+            context.startService(Intent(context, PhoneService::class.java).setAction(ACTION_STOP))
+        }
+    }
+}
+
+/** 画面に出すサービスの様子。 */
+data class ServiceStatus(val running: Boolean = false, val link: LinkState = LinkState.Stopped)
+
+fun LinkState.describe(): String = when (this) {
+    LinkState.Stopped -> "停止中"
+    LinkState.Connecting -> "ルータに接続しています"
+    LinkState.Connected -> "ルータに接続済み"
+    LinkState.Lost -> "ルータとの接続が切れました。つなぎ直しています"
+    is LinkState.Retrying -> "ルータにつながりません。もう一度試します"
+}

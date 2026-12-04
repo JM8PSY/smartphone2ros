@@ -56,12 +56,15 @@ class ZenohTransport private constructor(private val session: Session) : RosTran
     companion object {
         private const val HEARTBEAT_MS = 500L
         private val PUSH_QOS = QoS(CongestionControl.DROP, Priority.DATA, express = false)
-        private val ENDPOINT = Regex("""[a-z]+/[A-Za-z0-9._:%\[\]-]+""")
+        private val ENDPOINT = Regex("""(tcp|udp|tls|quic)/([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+(%[A-Za-z0-9]+)?]):([0-9]{1,5})""")
+
+        fun isValidEndpoint(endpoint: String): Boolean =
+            ENDPOINT.matchEntire(endpoint)?.let { it.groupValues.last().toInt() in 1..65535 } ?: false
 
         /** [endpoint] は `tcp/192.168.1.10:7447` の形。つながらなければ例外になる。 */
         fun open(endpoint: String): ZenohTransport {
             // 設定のJSONに埋め込むので、文字列を壊す文字は受け付けない
-            require(ENDPOINT.matches(endpoint)) { "エンドポイントが正しくない: $endpoint" }
+            require(isValidEndpoint(endpoint)) { "エンドポイントが正しくない: $endpoint" }
             val config = Config.fromJson5(
                 """{ mode: "client", connect: { endpoints: ["$endpoint"] }, scouting: { multicast: { enabled: false } } }""",
             ).getOrThrow()

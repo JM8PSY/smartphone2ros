@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "phone-ros2-sensor"
-include(":core-cdr", ":core-ros")
+include(":core-cdr", ":core-ros", ":sensors", ":app")

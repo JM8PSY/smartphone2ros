@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""adbでつないだ端末（またはエミュレータ）のアプリを、PCから動かす。デバッグビルド専用。
+
+    python tools/device/phonectl.py install
+    python tools/device/phonectl.py start --usb                        # USBケーブル経由でPCのルータにつなぐ
+    python tools/device/phonectl.py start --router tcp/192.168.1.10:7447 --set deviceName=pixel7a
+    python tools/device/phonectl.py stop
+
+標準ライブラリだけで動く。端末が複数あるときは --serial で選ぶ。
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+APK = REPO / "android/app/build/outputs/apk/debug/app-debug.apk"
+PACKAGE = "phoneros2.app"
+PORT = 7447
+
+
+def find_adb() -> str:
+    if found := shutil.which("adb"):
+        return found
+    candidates = [os.environ.get("ANDROID_HOME"), os.environ.get("ANDROID_SDK_ROOT"),
+                  Path(os.environ.get("LOCALAPPDATA", "")) / "Android/Sdk", Path.home() / "Android/Sdk"]
+    for root in filter(None, candidates):
+        for name in ("adb", "adb.exe"):
+            if (path := Path(root) / "platform-tools" / name).exists():
+                return str(path)
+    raise SystemExit("adbが見つからない。ANDROID_HOMEを設定する")
+
+
+class Device:
+    def __init__(self, serial: str | None = None):
+        self._adb = [find_adb(), *(["-s", serial] if serial else [])]
+
+    def adb(self, *args: str, timeout: float = 120) -> str:
+        result = subprocess.run(
+            [*self._adb, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+        if result.returncode != 0:
+            raise RuntimeError(f"adb {' '.join(args)}: {result.stderr.strip() or result.stdout.strip()}")
+        return result.stdout
+
+    def shell(self, *args: str, timeout: float = 120) -> str:
+        return self.adb("shell", *args, timeout=timeout)
+
+    def install(self, apk: Path = APK) -> None:
+        self.adb("install", "-r", "-g", str(apk))  # -g: 実行時の権限をすべて許可しておく
+
+    def start(self, settings: dict) -> None:
+        encoded = base64.b64encode(json.dumps(settings).encode()).decode()
+        self._launch("--es", "settings", encoded, "--es", "command", "start")
+
+    def stop(self) -> None:
+        self._launch("--es", "command", "stop")
+
+    def forward_router(self) -> str:
+        """端末の127.0.0.1:7447を、USB経由でPCのルータにつなぐ。"""
+        self.adb("reverse", f"tcp:{PORT}", f"tcp:{PORT}")
+        return f"tcp/127.0.0.1:{PORT}"
+
+    def _launch(self, *extras: str) -> None:
+        self.shell("input", "keyevent", "KEYCODE_WAKEUP")
+        out = self.shell("am", "start", "-n", f"{PACKAGE}/.MainActivity", *extras)
+        if "Error" in out:
+            raise RuntimeError(out)
+
+
+def parse_value(text: str):
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return text
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--serial")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("install")
+    commands.add_parser("stop")
+    start = commands.add_parser("start")
+    target = start.add_mutually_exclusive_group(required=True)
+    target.add_argument("--router")
+    target.add_argument("--usb", action="store_true", help="adb reverseでPCのルータにつなぐ")
+    start.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="設定の上書き（値はJSONでもよい）")
+    args = parser.parse_args()
+
+    device = Device(args.serial)
+    if args.command == "install":
+        device.install()
+    elif args.command == "stop":
+        device.stop()
+    else:
+        settings = {"router": device.forward_router() if args.usb else args.router}
+        settings.update((k, parse_value(v)) for k, v in (item.split("=", 1) for item in args.set))
+        device.start(settings)
+
+
+if __name__ == "__main__":
+    main()
