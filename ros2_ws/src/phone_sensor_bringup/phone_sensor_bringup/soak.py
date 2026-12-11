@@ -19,17 +19,22 @@ MAX_GAP_S = 30.0          # ネットワークの切り替えで許している�
 MAX_LEAK_MB_PER_HOUR = 3  # 24時間で70MBほど
 EVENT_DRIVEN = {"wifi/scan", "serial/rx"}  # 何かあったときだけ届くので、黙っていても問題ではない
 WARM_UP_S = 1800          # 始めてからしばらくのメモリの増えは、漏れと見なさない
-MIN_LEAK_SPAN_S = 1800    # その後、これだけ測れたら漏れを判定する（短いと、GCの増え減りを漏れと見誤る）
+MIN_LEAK_SPAN_S = 3 * 3600  # その後、これだけ測れたら漏れを判定する
+LEAK_WINDOW_S = 3600        # 最初と最後のこの長さのうち、いちばん少ないときを比べる
 
 
-def slope_per_hour(points: list[tuple[float, float]]) -> float:
-    """(秒, 値)に直線を当てはめたときの、1時間あたりの増え方。"""
-    if len(points) < 2:
-        return 0.0
-    mean_t = sum(t for t, _ in points) / len(points)
-    mean_v = sum(v for _, v in points) / len(points)
-    spread = sum((t - mean_t) ** 2 for t, _ in points)
-    return 3600 * sum((t - mean_t) * (v - mean_v) for t, v in points) / spread if spread else 0.0
+def leak_per_hour(points: list[tuple[float, float]]) -> float | None:
+    """(秒, MB)から、1時間あたりの増え方。測った長さが足りなければNone。
+
+    最初と最後の1時間の、いちばん少ないとき（GCの後に残っている分）を比べる。ヒープは1時間ほどの周期で
+    増え減りする（実機では、1時間かけて減り、急に戻った）ので、直線を当てはめると、短い試験では漏れと見誤る。
+    """
+    if len(points) < 2 or points[-1][0] - points[0][0] < MIN_LEAK_SPAN_S:
+        return None
+    start, end = points[0][0], points[-1][0]
+    first = min(v for t, v in points if t <= start + LEAK_WINDOW_S)
+    last = min(v for t, v in points if t >= end - LEAK_WINDOW_S)
+    return (last - first) * 3600 / (end - start - LEAK_WINDOW_S)
 
 
 def judge(rows: list[dict]) -> dict:
@@ -59,11 +64,10 @@ def judge(rows: list[dict]) -> dict:
     memory_judged = bool(apps)
     for key in ("java_heap_mb", "native_heap_mb"):
         # 0以下は、読み損ね（始め直した直後に一度出たことがある）
-        points = [(t, a[key]) for t, a in apps if t >= WARM_UP_S and a[key] > 0]
-        judged = len(points) >= 2 and points[-1][0] - points[0][0] >= MIN_LEAK_SPAN_S
-        memory_judged = memory_judged and judged
-        if judged and slope_per_hour(points) > MAX_LEAK_MB_PER_HOUR:
-            problems.append(f"{key}: 1時間に{slope_per_hour(points):.1f}MBずつ増えている")
+        leak = leak_per_hour([(t, a[key]) for t, a in apps if t >= WARM_UP_S and a[key] > 0])
+        memory_judged = memory_judged and leak is not None
+        if leak is not None and leak > MAX_LEAK_MB_PER_HOUR:
+            problems.append(f"{key}: 1時間に{leak:.1f}MBずつ増えている")
     restarts = sum(b["uptime_s"] < a["uptime_s"] for (_, a), (_, b) in zip(apps, apps[1:]))
     if restarts:
         problems.append(f"アプリが{restarts}回、再起動した")
@@ -90,7 +94,7 @@ def print_report(report: dict) -> None:
         print("アプリのメモリが届かないので、漏れは判定していない（アプリの設定で「診断」をONにする）")
     elif not report.get("memory_judged", True):
         hours = (WARM_UP_S + MIN_LEAK_SPAN_S) / 3600
-        print(f"メモリの漏れは判定していない（{hours:.0f}時間以上測ると判定する）")
+        print(f"メモリの漏れは判定していない（{hours:g}時間以上測ると判定する）")
     print(f"最高温度: 電池{report['max_battery_c']}度、熱の段階{report['max_thermal_status']}")
     for problem in report["problems"]:
         print("不合格", problem)

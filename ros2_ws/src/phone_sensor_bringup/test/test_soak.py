@@ -1,6 +1,6 @@
 import pytest
 
-from phone_sensor_bringup.soak import judge, print_report, slope_per_hour
+from phone_sensor_bringup.soak import judge, leak_per_hour, print_report
 
 
 def minute(i, rate=200.0, gap=0.02, native=30.0, dropped=0, uptime=None):
@@ -13,9 +13,32 @@ def minute(i, rate=200.0, gap=0.02, native=30.0, dropped=0, uptime=None):
     }
 
 
-def test_slope_is_a_least_squares_fit_per_hour():
-    assert slope_per_hour([(0, 10.0), (1800, 11.0), (3600, 12.0)]) == pytest.approx(2.0)
-    assert slope_per_hour([(0, 10.0)]) == 0.0
+def test_a_leak_compares_the_lowest_values_of_the_first_and_last_hour():
+    points = [(t * 60.0, 10.0 + t / 60) for t in range(4 * 60 + 1)]  # 1時間に1MBずつ、4時間
+    assert leak_per_hour(points) == pytest.approx(1.0, abs=0.02)
+    assert leak_per_hour(points[:120]) is None  # 2時間では短い
+
+
+def heap(i, shape):
+    rows = minute(i)
+    rows["app"]["java_heap_mb"] = shape(i)
+    return rows
+
+
+def test_the_heap_seen_on_the_phone_is_not_a_leak():
+    # 2026-12-12の実機：1時間かけて21MBから5MBへ減り、急に28MBへ戻る。直線を当てはめると、2時間で11.6MB/hの漏れに見えた
+    report = judge([heap(i, lambda i: 28 - 23 * ((i + 30) % 62) / 62) for i in range(5 * 60)])
+    assert report["problems"] == []
+    assert report["memory_judged"] is True
+
+
+def test_the_usual_garbage_collection_sawtooth_is_not_a_leak():
+    assert judge([heap(i, lambda i: 20 + 10 * (i % 50) / 50) for i in range(5 * 60)])["problems"] == []
+
+
+def test_a_leak_that_grows_in_steps_is_found():
+    report = judge([heap(i, lambda i: 20 + 5 * (i // 60)) for i in range(5 * 60)])
+    assert any("java_heap_mb" in p for p in report["problems"])
 
 
 def test_a_steady_run_has_no_problems():
@@ -26,7 +49,7 @@ def test_a_steady_run_has_no_problems():
 
 
 def test_a_memory_leak_is_found():
-    report = judge([minute(i, native=30 + i * 0.5) for i in range(180)])
+    report = judge([minute(i, native=30 + i * 0.5) for i in range(300)])
     assert any("native_heap_mb" in p for p in report["problems"])
 
 
@@ -34,7 +57,8 @@ def test_a_short_run_says_memory_was_not_judged():
     # 30分では、始めのしばらく（WARM_UP_S）を除くと何も残らない。黙って合格にしない
     report = judge([minute(i, native=30 + i * 0.5) for i in range(30)])
     assert report["memory_judged"] is False
-    assert judge([minute(i) for i in range(120)])["memory_judged"] is True
+    assert judge([minute(i) for i in range(120)])["memory_judged"] is False
+    assert judge([minute(i) for i in range(240)])["memory_judged"] is True
 
 
 def test_impossible_zero_readings_are_ignored():
