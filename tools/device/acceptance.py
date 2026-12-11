@@ -5,14 +5,16 @@
     python tools/device/acceptance.py --serial <端末番号> rates commands   # 選んで
 
 ROS 2の環境（RMW_IMPLEMENTATION=rmw_zenoh_cpp、ros2_wsを読み込んだもの）で実行する。ルータは別に動かしておき、
-アプリはUSB（adb reverse）でつなぐ。アプリは確かめるたびに始め直す。アプリの設定のうち、端末名、clockFromRouter、
-カメラのレート（15Hz、レートを測るときだけ30Hz）を書き換え、最後はその設定で動かしておく。
+アプリはUSB（adb reverse）でつなぐ。アプリは確かめるたびに始め直す。アプリの設定のうち、ルータ（tcp/127.0.0.1:7447）、
+端末名、clockFromRouter、カメラのレート（15Hz、レートを測るときだけ30Hz）を書き換え、最後はその設定で動かしておく。
 人の目や耳が要ること（姿勢の向き、音が聞こえる、ライトが光る）は確かめない。
+レートは1分だけ、画面を点けたまま測る。5分間のレートと、画面を消した10分間は、チェックリストのmeasureで確かめる。
 """
 from __future__ import annotations
 
 import argparse
 import json
+import random
 import shutil
 import subprocess
 import sys
@@ -28,12 +30,16 @@ NODE = "phone_sensor_node"
 RATES = ["imu/data=200±5%", "imu/data_raw=200±5%", "mag=50±5%", "pressure=10±10%", "illuminance=5±10%",
          "battery=1±10%", "camera/image_raw/compressed>=15", "camera/camera_info>=15"]
 MAX_IMU_DELAY_MS = 50  # PCの時計に合わせた時刻での、imu/dataの遅延の中央値（USBで2ms、Wi-Fiでも数十ms）
+CLOCK_SLACK_S = 0.005  # アプリとadbで測った端末の時計のずれの差に、2つの誤差の和の上に許す分
+# 拒否してもアプリが落ちず、ほかのセンサが動くことを確かめる権限（AndroidManifest.xmlで実行時に求めるもの全部）
+DENIED = ["android.permission.CAMERA", "android.permission.ACCESS_FINE_LOCATION",
+          "android.permission.ACCESS_COARSE_LOCATION", "android.permission.BLUETOOTH_SCAN",
+          "android.permission.POST_NOTIFICATIONS"]
 
 
 class Check:
     def __init__(self, device: Device, namespace: str, base: dict, ros2: str):
         self.device, self.namespace, self.base, self._ros2 = device, namespace, base, ros2
-        self.last_measure: dict | None = None
 
     def ros2(self, *args: str, timeout: float = 60) -> subprocess.CompletedProcess:
         return subprocess.run([self._ros2, *args], capture_output=True, text=True, encoding="utf-8",
@@ -56,10 +62,13 @@ class Check:
                 raise AssertionError(f"{timeout}秒たっても、ノードが{'見えない' if visible else '消えない'}")
         return time.monotonic() - started
 
-    def measure(self, seconds: float, *expect: str, max_gap: tuple[str, ...] = ()) -> dict:
+    def measure(self, seconds: float, *expect: str, max_gap: tuple[str, ...] = (), adb: bool = False) -> dict:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "measure.json"
             args = ["run", "phone_sensor_bringup", "measure", "-n", self.namespace, "-d", str(seconds), "--json", str(path)]
+            if adb:  # 端末の時計のずれを、アプリとは別にadbでも測る
+                serial = self.device.serial or self.device.adb("get-serialno").strip()
+                args += ["--adb", serial, "--adb-path", self.device.path]
             for e in expect:
                 args += ["--expect", e]
             for g in max_gap:
@@ -67,8 +76,7 @@ class Check:
             result = self.ros2(*args, timeout=seconds + 120)
             if not path.exists():
                 raise AssertionError(f"measureが動かない: {result.stderr.strip()[-500:]}")
-            self.last_measure = json.loads(path.read_text(encoding="utf-8"))
-            return self.last_measure
+            return json.loads(path.read_text(encoding="utf-8"))
 
     def publish(self, topic: str, type_name: str, value: str) -> None:
         result = self.ros2("topic", "pub", "--once", "-w", "1", f"{self.namespace}/{topic}", type_name, value)
@@ -80,7 +88,7 @@ class Check:
 
 
 def check_rates(c: Check) -> str:
-    """Phase 2、3：各センサのレートと、途切れ。"""
+    """Phase 2、3：各センサのレートと、途切れ（1分間、画面を点けたまま）。"""
     c.start(camera={**c.base["camera"], "rateHz": 30})
     result = c.measure(60, *RATES, max_gap=("imu/data=0.5",))
     assert not result["problems"], " / ".join(result["problems"])
@@ -89,12 +97,19 @@ def check_rates(c: Check) -> str:
 
 
 def check_clock(c: Check) -> str:
-    """時刻がPCの時計に合っている（遅延が小さく、/diagnosticsのclockがrouter）。"""
-    result = c.last_measure or c.measure(20)
+    """時刻がPCの時計に合っている。/diagnosticsのclockがrouterで、アプリの測った端末の時計のずれがadbで測ったものと合い、
+    imu/dataの遅延が小さい。"""
+    c.start()
+    result = c.measure(20, adb=True)
     assert result.get("clock_source") == "router", f"時刻の基準が {result.get('clock_source')}"
-    delay = result["topics"]["imu/data"]["delay_ms"]["median"]
-    assert 0 <= delay < MAX_IMU_DELAY_MS, f"imu/dataの遅延の中央値が{delay:.1f}ms"
-    return f"imu/dataの遅延の中央値 {delay:.1f}ms"
+    check, adb_error, error = result.get("clock_check_s"), result.get("adb_error_s"), result.get("clock_error_s")
+    assert check is not None, "アプリとadbで測った、端末の時計のずれを比べられない"
+    allowed = adb_error + (error or 0) + CLOCK_SLACK_S
+    assert abs(check) <= allowed, f"アプリとadbで測ったずれが{check * 1000:+.1f}ms違う（{allowed * 1000:.1f}msまで）"
+    delays = result["topics"].get("imu/data", {}).get("delay_ms")
+    assert delays, "imu/dataが届かない"
+    assert 0 <= delays["median"] < MAX_IMU_DELAY_MS, f"imu/dataの遅延の中央値が{delays['median']:.1f}ms"
+    return f"adbとの差 {check * 1000:+.1f}ms（{allowed * 1000:.1f}msまで）、imu/dataの遅延の中央値 {delays['median']:.1f}ms"
 
 
 def check_commands(c: Check) -> str:
@@ -102,20 +117,26 @@ def check_commands(c: Check) -> str:
     c.start()
     c.device.adb("logcat", "-c")
     marker = f"accept{int(time.time()) % 100000}"
-    c.publish("cmd/vibrate", "std_msgs/msg/Int32", "{data: 321}")
+    # 振動の履歴は再起動まで残るので、毎回違う長さを頼み、その長さの記録が増えたかを見る
+    duration = random.randint(300, 399)
+
+    def vibrations() -> int:
+        return sum(f"opPkg: {PACKAGE}" in line and f"duration={duration}}}" in line
+                   for line in c.device.shell("dumpsys", "vibrator_manager").splitlines())
+
+    before = vibrations()
+    c.publish("cmd/vibrate", "std_msgs/msg/Int32", f"{{data: {duration}}}")
     c.publish("cmd/torch", "std_msgs/msg/Bool", "{data: true}")
     c.publish("cmd/say", "std_msgs/msg/String", "{data: テスト}")
     c.publish("cmd/display", "std_msgs/msg/String", f"{{data: {marker}}}")
     time.sleep(2)
     c.publish("cmd/torch", "std_msgs/msg/Bool", "{data: false}")
     log = c.logcat()
-    for expected in ("命令: vibrate 321", "命令: torch true", "命令: say テスト", "命令: torch false"):
+    for expected in (f"命令: vibrate {duration}", "命令: torch true", "命令: say テスト", "命令: torch false"):
         assert expected in log, f"「{expected}」が記録にない"
     assert "ライトを使えない" not in log and "読み上げられない" not in log, "ライトか読み上げが失敗した"
-    vibrations = c.device.shell("dumpsys", "vibrator_manager")
     # durationMsは実際に震えた長さ（323msなど）なので、頼んだ長さ（effectのduration）で探す
-    assert any(f"opPkg: {PACKAGE}" in line and "duration=321}" in line for line in vibrations.splitlines()), \
-        "振動の履歴に、アプリの321msがない"
+    assert vibrations() > before, f"振動の履歴に、アプリの{duration}msが増えていない"
     c.device.shell("input", "keyevent", "KEYCODE_WAKEUP")
     c.device.shell("wm", "dismiss-keyguard")
     time.sleep(1)
@@ -126,24 +147,25 @@ def check_commands(c: Check) -> str:
 
 
 def check_liveliness(c: Check) -> str:
-    """Phase 1：止めるとノードが消え、始めると現れる。"""
+    """Phase 1：止めるとノードが消え、始めると現れる。アプリが強制終了されても消える。"""
     c.start()
     c.device.stop()
     gone = c.wait_for_node(False, 15)
     c.device.start({"router": c.device.forward_router(), **c.base})
     back = c.wait_for_node(True, 30)
-    return f"止めて{gone:.1f}秒で消え、始めて{back:.1f}秒で現れた"
+    c.device.shell("am", "force-stop", PACKAGE)
+    killed = c.wait_for_node(False, 15)
+    c.start()
+    return f"止めて{gone:.1f}秒で消え、始めて{back:.1f}秒で現れ、強制終了して{killed:.1f}秒で消えた"
 
 
 def check_permissions(c: Check) -> str:
-    """CLAUDE.md 6：権限を拒否しても落ちず、ほかのセンサは動く。"""
-    denied = ["android.permission.CAMERA", "android.permission.ACCESS_FINE_LOCATION",
-              "android.permission.ACCESS_COARSE_LOCATION"]
+    """CLAUDE.md 6：権限を拒否しても落ちず、ほかのセンサは動く。権限の要るGNSS、BLE、Wi-FiスキャンもONにする。"""
     try:
-        for p in denied:
+        for p in DENIED:
             c.device.shell("pm", "revoke", PACKAGE, p)
         c.device.adb("logcat", "-b", "all", "-c")
-        c.start()
+        c.start(gnss={"enabled": True}, gnssRaw=True, ble={"enabled": True}, wifi={"enabled": True})
         time.sleep(5)
         assert c.device.shell("pidof", PACKAGE).strip(), "アプリが落ちた"
         result = c.measure(15)
@@ -152,10 +174,13 @@ def check_permissions(c: Check) -> str:
         assert not t.get("camera/image_raw/compressed", {}).get("count"), "権限がないのに画像が届いた"
         crashes = c.device.adb("logcat", "-d", "-b", "crash")
         assert PACKAGE not in crashes, f"例外で落ちた: {crashes[-500:]}"
-        return "カメラと位置情報なしで、IMUは動いた"
+        return "カメラ、位置情報、BLE、通知なしで、IMUは動いた"
     finally:
-        for p in denied:
-            c.device.shell("pm", "grant", PACKAGE, p)
+        for p in DENIED:  # 1つ戻せなくても、残りは戻す
+            try:
+                c.device.shell("pm", "grant", PACKAGE, p)
+            except Exception as e:
+                print(f"権限を戻せない（手で許可する）: {p}: {e}", file=sys.stderr)
 
 
 CHECKS = {

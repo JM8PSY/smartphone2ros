@@ -39,7 +39,8 @@ def find_adb() -> str:
 
 class Device:
     def __init__(self, serial: str | None = None):
-        self._adb = [find_adb(), *(["-s", serial] if serial else [])]
+        self.path, self.serial = find_adb(), serial
+        self._adb = [self.path, *(["-s", serial] if serial else [])]
 
     def adb(self, *args: str, timeout: float = 120) -> str:
         result = subprocess.run(

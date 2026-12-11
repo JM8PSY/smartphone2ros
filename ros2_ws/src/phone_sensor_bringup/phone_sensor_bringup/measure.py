@@ -75,29 +75,31 @@ def main() -> None:
     parser.add_argument("--json")
     args = parser.parse_args()
 
-    adb_ahead, error = measure_clock(args.adb, args.adb_path) if args.adb else (0.0, None)
-    if error is not None:
-        print(f"端末の時計はPCより{adb_ahead * 1000:+.1f}ms（誤差±{error * 1000:.1f}ms）")
     device = args.device or args.namespace.rstrip("/").rsplit("/", 1)[-1]
     logs, end, clock = collect(args.namespace, device, args.duration, args.settle)
+    # アプリが最後に報告した値と比べるので、測り終えてから測る
+    adb_ahead, adb_error = measure_clock(args.adb, args.adb_path) if args.adb else (None, None)
+    if adb_ahead is not None:
+        print(f"端末の時計はPCより{adb_ahead * 1000:+.1f}ms（誤差±{adb_error * 1000:.1f}ms）")
+    error = adb_error
     source = clock.get("source")
     check = None  # アプリとadbで測った、端末の時計のずれの差（秒）
     if source == "router":
         print(f"アプリは時刻をルータ（rmw_zenohdを動かしているPC）の時計に合わせている（往復{clock.get('round_trip_ms')}ms）。"
               "遅延は補正せずに測る")
         app_ahead = clock.get("phone_ahead_ms", "unknown")
-        if error is not None and app_ahead != "unknown":
+        if adb_ahead is not None and app_ahead != "unknown":
             # 同じ「端末の時計のずれ」を2通りに測ったもの。差が、アプリの時刻合わせの誤差（adbの誤差を含む）
             gap = float(app_ahead) - adb_ahead * 1000
             print(f"時刻合わせの確認: アプリが測った端末の時計のずれ{float(app_ahead):+.1f}ms、adbで測ったずれ{adb_ahead * 1000:+.1f}ms、"
-                  f"差{gap:+.1f}ms（adbの誤差±{error * 1000:.1f}ms）")
+                  f"差{gap:+.1f}ms（adbの誤差±{adb_error * 1000:.1f}ms）")
             check = gap / 1000
         if clock.get("round_trip_ms", "unknown") != "unknown":
             error = float(clock["round_trip_ms"]) / 2000  # 時刻合わせの誤差の上限は、往復の半分
     elif source is None:
         print(f"/diagnosticsに「{device}: clock」が届かない。時刻の基準が分からないので、--adbの補正をそのまま使う"
               "（名前空間の最後と端末名が違うなら、--deviceで端末名を渡す）")
-    ahead = phone_ahead_for_delays(adb_ahead, source)
+    ahead = phone_ahead_for_delays(adb_ahead or 0.0, source)
     summaries = {topic: log.summary(end, ahead) for topic, log in logs.items()}
     print_table(summaries)
 
@@ -110,7 +112,7 @@ def main() -> None:
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump({
-                "duration_s": args.duration, "phone_ahead_s": adb_ahead, "clock_error_s": error,
+                "duration_s": args.duration, "phone_ahead_s": adb_ahead, "adb_error_s": adb_error, "clock_error_s": error,
                 "clock_source": source, "delay_correction_s": ahead, "clock_check_s": check,
                 "topics": summaries, "problems": problems}, f, ensure_ascii=False, indent=2)
     for p in problems:
