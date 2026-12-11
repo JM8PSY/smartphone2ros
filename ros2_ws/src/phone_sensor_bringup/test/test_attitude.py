@@ -118,3 +118,37 @@ def test_the_published_orientation_must_equal_android_s():
     report = judge([(conjugate(published), accel)], [], android=(conjugate(published), android))
     assert any("Android" in p for p in report["problems"])
     assert parse_dumpsys("nothing here") is None
+
+
+def test_a_heading_off_by_half_a_turn_is_caught():
+    # 中央値だと、-179.5、-179、179、179.5 は0度になってしまう
+    accel, field = measured(TILTED)
+    mag = [(multiply(quaternion((0, 0, 1), 180 + d), TILTED), field) for d in (-1, -0.5, 0.5, 1)]
+    report = judge([(TILTED, accel)] * 10, mag)
+    assert abs(report["heading_deg"]) == pytest.approx(180, abs=1)
+    assert report["problems"]
+
+
+def test_a_reading_that_is_not_a_number_fails():
+    accel, field = measured(TILTED)
+    report = judge([(TILTED, accel)] * 10, [(TILTED, (math.nan, field[1], field[2]))] * 5)
+    assert report["problems"] and "heading_note" not in report
+
+
+def test_dumpsys_parsing_takes_the_newest_event_and_keeps_columns():
+    from phone_sensor_bringup.attitude import parse_dumpsys
+    text = "\n".join([
+        "Rotation Vector Sensor: last 10 events",
+        "    2 (ts=20.5, wall=03:07:32.267) 0.00, 0.00, 0.92, 0.40, 1.57, ",
+        "    1 (ts=30.5, wall=03:07:32.263) 0.00, 0.10, 0.91, 0.41, nan, ",
+        "MMC56X3X Magnetometer: last 10 events",
+    ])
+    assert parse_dumpsys(text) == (0.0, 0.1, 0.91, 0.41)
+    assert parse_dumpsys(text.replace("0.00, 0.10,", "nan, 0.10,")) is None
+
+
+def test_slow_imu_still_pairs_with_the_field():
+    from phone_sensor_bringup.attitude import pair
+    q = (0.0, 0.0, 0.0, 1.0)
+    imu = [(i * 200_000_000, q) for i in range(10)]  # 5Hz
+    assert len(pair(imu, [(300_000_000, (1.0, 2.0, 3.0))])) == 1

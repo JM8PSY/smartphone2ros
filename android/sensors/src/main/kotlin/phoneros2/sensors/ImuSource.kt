@@ -62,7 +62,7 @@ class ImuSource(private val env: SensorEnvironment, rateHz: Double, private val 
             Sensor.TYPE_ROTATION_VECTOR -> {
                 val wxyz = FloatArray(4)
                 SensorManager.getQuaternionFromVector(wxyz, v)
-                val accuracy = v.getOrNull(4)?.toDouble()
+                val accuracy = v.getOrNull(4)?.toDouble()?.takeIf { it >= 0 } // -1やNaNは、わからない
                 if (accuracy != headingAccuracy) {
                     headingAccuracy = accuracy
                     withOrientationCovariance = orientationCovariance(variance.orientation, accuracy)

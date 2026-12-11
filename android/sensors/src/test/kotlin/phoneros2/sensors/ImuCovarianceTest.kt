@@ -18,5 +18,6 @@ class ImuCovarianceTest {
         assertArrayEquals(diagonal(0.01, 0.01, 0.01), orientationCovariance(0.01, 0.05), 1e-12)
         assertArrayEquals(diagonal(0.01, 0.01, 0.01), orientationCovariance(0.01, null), 1e-12)
         assertArrayEquals(diagonal(0.01, 0.01, 0.01), orientationCovariance(0.01, -1.0), 1e-12) // -1はわからない印
+        assertArrayEquals(diagonal(0.01, 0.01, 0.01), orientationCovariance(0.01, Double.NaN), 1e-12)
     }
 }

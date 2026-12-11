@@ -71,28 +71,44 @@ def rotation_difference(a: Quaternion, b: Quaternion) -> float:
 
 
 def parse_dumpsys(text: str) -> Quaternion | None:
-    """`dumpsys sensorservice` の「Rotation Vector Sensor: last N events」の最後の値（x, y, z, w）。"""
+    """`dumpsys sensorservice` の「Rotation Vector Sensor: last N events」のうち、いちばん新しい（tsが大きい）値
+    （x, y, z, w）。読めなければNone。行の形は「\t 1 (ts=621901.63, wall=03:07:32.263) -0.00, 0.00, 0.91, 0.41, 1.57, 」。"""
     lines = text.splitlines()
     start = next((i for i, line in enumerate(lines) if line.startswith("Rotation Vector Sensor: last")), None)
     if start is None:
         return None
     events = []
     for line in lines[start + 1:]:
-        if not line.startswith("\t") or ")" not in line:
+        match = re.match(r"\s+\d+ \(ts=([\d.]+)[^)]*\)(.*)", line)
+        if not match:
             break
-        events.append([float(x) for x in re.findall(r"-?\d+\.\d+", line.split(")", 1)[1])])
-    if not events or len(events[-1]) < 3:
+        try:
+            values = [float(v) for v in match.group(2).split(",") if v.strip()]
+        except ValueError:
+            return None
+        events.append((float(match.group(1)), values))
+    if not events:
         return None
-    x, y, z = events[-1][:3]
-    w = events[-1][3] if len(events[-1]) > 3 else math.sqrt(max(0.0, 1 - x * x - y * y - z * z))
+    values = max(events)[1]
+    if len(values) < 3 or not all(math.isfinite(v) for v in values[:4]):
+        return None
+    x, y, z = values[:3]
+    w = values[3] if len(values) > 3 else math.sqrt(max(0.0, 1 - x * x - y * y - z * z))
     return (x, y, z, w)
+
+
+def circular_mean_deg(angles) -> float:
+    """角度の平均。179度と-179度の平均は0度ではなく180度。"""
+    angles = [math.radians(a) for a in angles]
+    return math.degrees(math.atan2(sum(map(math.sin, angles)), sum(map(math.cos, angles))))
 
 
 def heading_unjudgeable(field_ut: float, yaw_sd_deg: float | None) -> str | None:
     """方位を判定できない理由。できるならNone。"""
     low, high = EARTH_FIELD_UT
     if not low <= field_ut <= high:
-        return f"磁気が{field_ut:.0f}µTで、地磁気（{low:.0f}〜{high:.0f}µT）と違う。PCや金属の近くで乱れている"
+        return (f"磁気が{field_ut:.0f}µTで、地磁気（{low:.0f}〜{high:.0f}µT）と違う。PCや金属の近くで乱れているか、"
+                "磁気センサの校正が済んでいない（端末を8の字に動かすと校正される）")
     if yaw_sd_deg is not None and yaw_sd_deg > MAX_HEADING_DEG:
         return f"端末が方位の精度を±{yaw_sd_deg:.0f}度と見積もっている（imu/dataの方位の分散）"
     return None
@@ -115,10 +131,12 @@ def judge(imu: list[tuple[Quaternion, Vector]], mag: list[tuple[Quaternion, Vect
     else:
         report["problems"].append("imu/dataが届かない")
     if mag:
-        heading = statistics.median(heading_error_deg(q, f) for q, f in mag)
+        heading = circular_mean_deg(heading_error_deg(q, f) for q, f in mag)
         field_ut = statistics.median(norm(f) for _, f in mag) * 1e6
         report.update(heading_deg=heading, field_ut=field_ut)
-        if why := heading_unjudgeable(field_ut, yaw_sd_deg):
+        if not (math.isfinite(heading) and math.isfinite(field_ut)):
+            report["problems"].append("磁気の値か姿勢が、数でない（NaN）")
+        elif why := heading_unjudgeable(field_ut, yaw_sd_deg):
             report["heading_note"] = why
         elif not abs(heading) <= MAX_HEADING_DEG:
             report["problems"].append(f"姿勢から見た磁北が、磁気センサと{heading:+.1f}度違う（{MAX_HEADING_DEG:.0f}度まで）")
@@ -134,8 +152,9 @@ def judge(imu: list[tuple[Quaternion, Vector]], mag: list[tuple[Quaternion, Vect
     return report
 
 
-def pair(imu: list[tuple[int, Quaternion]], mag: list[tuple[int, Vector]], within_ns: int = 50_000_000):
-    """磁気の値それぞれに、時刻のいちばん近い姿勢を組む。within_nsより離れていれば捨てる。"""
+def pair(imu: list[tuple[int, Quaternion]], mag: list[tuple[int, Vector]], within_ns: int = 500_000_000):
+    """磁気の値それぞれに、時刻のいちばん近い姿勢を組む。within_nsより離れていれば捨てる。
+    端末は止まっているので、imu/dataのレートを下げていても組めるよう、広めにとる。"""
     imu = sorted(imu)
     stamps = [t for t, _ in imu]
     pairs = []
@@ -147,7 +166,9 @@ def pair(imu: list[tuple[int, Quaternion]], mag: list[tuple[int, Vector]], withi
     return pairs
 
 
-def collect(namespace: str, duration: float):
+def collect(namespace: str, duration: float, snapshot=None):
+    """imu/dataとmagを集める。snapshotを渡すと、最後に購読したまま呼び、その直後に届いた姿勢と組にして返す
+    （Androidの回転ベクトルと、ほぼ同じ時刻の姿勢を比べるため）。"""
     import rclpy
     from rclpy.qos import qos_profile_sensor_data
     from sensor_msgs.msg import Imu, MagneticField
@@ -178,10 +199,19 @@ def collect(namespace: str, duration: float):
         deadline = node.get_clock().now().nanoseconds + int(duration * 1e9)
         while node.get_clock().now().nanoseconds < deadline:
             rclpy.spin_once(node, timeout_sec=0.1)
+        android = None
+        if snapshot is not None:
+            seen = len(imu)
+            raw = snapshot()
+            until = node.get_clock().now().nanoseconds + 1_000_000_000
+            while len(imu) == seen and node.get_clock().now().nanoseconds < until:
+                rclpy.spin_once(node, timeout_sec=0.05)
+            if len(imu) > seen:
+                android = (imu[seen][0], raw)
     finally:
         node.destroy_node()
         rclpy.shutdown()
-    return imu, pair(orientations, mag), (statistics.median(yaw_sds) if yaw_sds else None)
+    return imu, pair(orientations, mag), (statistics.median(yaw_sds) if yaw_sds else None), android
 
 
 def describe(report: dict) -> str:
@@ -207,16 +237,14 @@ def main() -> None:
     parser.add_argument("--adb-path", default=shutil.which("adb") or "adb")
     parser.add_argument("--json")
     args = parser.parse_args()
-    imu, mag, yaw_sd = collect(args.namespace, args.duration)
-    android = None
-    if args.adb:
-        text = subprocess.run([args.adb_path, "-s", args.adb, "shell", "dumpsys", "sensorservice"], capture_output=True,
-                              text=True, encoding="utf-8", errors="replace", timeout=30).stdout
-        raw = parse_dumpsys(text)
-        if raw is None:
-            sys.exit("dumpsys sensorservice に、回転ベクトルの値がない（アプリが動いていて、IMUがONか）")
-        if imu:
-            android = (imu[-1][0], raw)
+    def snapshot() -> Quaternion | None:
+        return parse_dumpsys(subprocess.run(
+            [args.adb_path, "-s", args.adb, "shell", "dumpsys", "sensorservice"], capture_output=True,
+            text=True, encoding="utf-8", errors="replace", timeout=30).stdout)
+
+    imu, mag, yaw_sd, android = collect(args.namespace, args.duration, snapshot if args.adb else None)
+    if args.adb and (android is None or android[1] is None):
+        sys.exit("dumpsys sensorservice に回転ベクトルの値がないか、その後にimu/dataが届かない（アプリが動いていて、IMUがONか）")
     report = judge(imu, mag, yaw_sd, android)
     print(describe(report))
     for problem in report["problems"]:
