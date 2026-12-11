@@ -62,6 +62,26 @@ class StatusTest {
     }
 
     @Test
+    fun `a restart of the service, which counts from zero again, shows no negative rate`() {
+        // 画面のモニタは、サービスを始め直しても続けて使われる
+        val monitor = TopicMonitor()
+        (0..5).forEach { monitor.update(it * 1_000_000_000L, listOf(TopicStats("/p/imu/data", it * 200L, it.toLong()))) }
+        val restarted = monitor.update(6_000_000_000L, listOf(TopicStats("/p/imu/data", 150, 0))).single()
+        assertEquals(0.0, restarted.rateHz)
+        assertEquals(0, restarted.newlyDropped)
+        assertEquals(200.0, monitor.update(7_000_000_000L, listOf(TopicStats("/p/imu/data", 350, 0))).single().rateHz, 1e-9)
+    }
+
+    @Test
+    fun `a topic that appears later shows its rate from its second report`() {
+        val monitor = TopicMonitor()
+        monitor.update(0, listOf(TopicStats("/p/imu/data", 0, 0)))
+        monitor.update(1_000_000_000L, listOf(TopicStats("/p/imu/data", 200, 0), TopicStats("/p/mag", 50, 0)))
+        val mag = monitor.update(2_000_000_000L, listOf(TopicStats("/p/imu/data", 400, 0), TopicStats("/p/mag", 100, 0)))[1]
+        assertEquals(50.0, mag.rateHz, 1e-9)
+    }
+
+    @Test
     fun `drops raise a warning only while they happen`() {
         val monitor = TopicMonitor()
         monitor.update(0, listOf(TopicStats("/p/imu/data", 0, 0)))
