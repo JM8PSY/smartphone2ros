@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""実機（またはエミュレータ）で、自動で確かめられる完了条件をまとめて確かめる。docs/checklists の自動の部分。
+
+    python tools/device/acceptance.py --serial <端末番号>                  # 全部
+    python tools/device/acceptance.py --serial <端末番号> rates commands   # 選んで
+
+ROS 2の環境（RMW_IMPLEMENTATION=rmw_zenoh_cpp、ros2_wsを読み込んだもの）で実行する。ルータは別に動かしておき、
+アプリはUSB（adb reverse）でつなぐ。アプリは確かめるたびに始め直す。アプリの設定のうち、端末名、clockFromRouter、
+カメラのレート（15Hz、レートを測るときだけ30Hz）を書き換え、最後はその設定で動かしておく。
+人の目や耳が要ること（姿勢の向き、音が聞こえる、ライトが光る）は確かめない。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from phonectl import PACKAGE, Device, parse_value  # noqa: E402
+
+NODE = "phone_sensor_node"
+# 実機（Pixel 7a）で測った値をもとにした合格条件。カメラは30Hzを頼むと29.86Hzになる
+RATES = ["imu/data=200±5%", "imu/data_raw=200±5%", "mag=50±5%", "pressure=10±10%", "illuminance=5±10%",
+         "battery=1±10%", "camera/image_raw/compressed>=15", "camera/camera_info>=15"]
+MAX_IMU_DELAY_MS = 50  # PCの時計に合わせた時刻での、imu/dataの遅延の中央値（USBで2ms、Wi-Fiでも数十ms）
+
+
+class Check:
+    def __init__(self, device: Device, namespace: str, base: dict, ros2: str):
+        self.device, self.namespace, self.base, self._ros2 = device, namespace, base, ros2
+        self.last_measure: dict | None = None
+
+    def ros2(self, *args: str, timeout: float = 60) -> subprocess.CompletedProcess:
+        return subprocess.run([self._ros2, *args], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=timeout)
+
+    def start(self, **changes) -> None:
+        settings = {"router": self.device.forward_router(), **self.base, **changes}
+        self.device.start(settings)
+        self.wait_for_node(True, 30)
+
+    def node_visible(self) -> bool:
+        out = self.ros2("node", "list", "--no-daemon", "--spin-time", "2").stdout
+        return f"{self.namespace}/{NODE}" in out.splitlines()
+
+    def wait_for_node(self, visible: bool, timeout: float) -> float:
+        """ノードが見える（見えなくなる）までの秒数。時間切れなら例外。"""
+        started = time.monotonic()
+        while self.node_visible() != visible:
+            if time.monotonic() - started > timeout:
+                raise AssertionError(f"{timeout}秒たっても、ノードが{'見えない' if visible else '消えない'}")
+        return time.monotonic() - started
+
+    def measure(self, seconds: float, *expect: str, max_gap: tuple[str, ...] = ()) -> dict:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "measure.json"
+            args = ["run", "phone_sensor_bringup", "measure", "-n", self.namespace, "-d", str(seconds), "--json", str(path)]
+            for e in expect:
+                args += ["--expect", e]
+            for g in max_gap:
+                args += ["--max-gap", g]
+            result = self.ros2(*args, timeout=seconds + 120)
+            if not path.exists():
+                raise AssertionError(f"measureが動かない: {result.stderr.strip()[-500:]}")
+            self.last_measure = json.loads(path.read_text(encoding="utf-8"))
+            return self.last_measure
+
+    def publish(self, topic: str, type_name: str, value: str) -> None:
+        result = self.ros2("topic", "pub", "--once", "-w", "1", f"{self.namespace}/{topic}", type_name, value)
+        if result.returncode != 0:
+            raise AssertionError(f"{topic}に送れない: {result.stderr.strip()[-300:]}")
+
+    def logcat(self) -> str:
+        return self.device.adb("logcat", "-d", "-s", "PhoneRos2")
+
+
+def check_rates(c: Check) -> str:
+    """Phase 2、3：各センサのレートと、途切れ。"""
+    c.start(camera={**c.base["camera"], "rateHz": 30})
+    result = c.measure(60, *RATES, max_gap=("imu/data=0.5",))
+    assert not result["problems"], " / ".join(result["problems"])
+    t = result["topics"]
+    return ", ".join(f"{name} {t[name]['rate_hz']:.2f}Hz" for name in ("imu/data", "mag", "camera/image_raw/compressed"))
+
+
+def check_clock(c: Check) -> str:
+    """時刻がPCの時計に合っている（遅延が小さく、/diagnosticsのclockがrouter）。"""
+    result = c.last_measure or c.measure(20)
+    assert result.get("clock_source") == "router", f"時刻の基準が {result.get('clock_source')}"
+    delay = result["topics"]["imu/data"]["delay_ms"]["median"]
+    assert 0 <= delay < MAX_IMU_DELAY_MS, f"imu/dataの遅延の中央値が{delay:.1f}ms"
+    return f"imu/dataの遅延の中央値 {delay:.1f}ms"
+
+
+def check_commands(c: Check) -> str:
+    """Phase 5：PCからの命令が届いて、端末が動く（音と光は人が確かめる）。"""
+    c.start()
+    c.device.adb("logcat", "-c")
+    marker = f"accept{int(time.time()) % 100000}"
+    c.publish("cmd/vibrate", "std_msgs/msg/Int32", "{data: 321}")
+    c.publish("cmd/torch", "std_msgs/msg/Bool", "{data: true}")
+    c.publish("cmd/say", "std_msgs/msg/String", "{data: テスト}")
+    c.publish("cmd/display", "std_msgs/msg/String", f"{{data: {marker}}}")
+    time.sleep(2)
+    c.publish("cmd/torch", "std_msgs/msg/Bool", "{data: false}")
+    log = c.logcat()
+    for expected in ("命令: vibrate 321", "命令: torch true", "命令: say テスト", "命令: torch false"):
+        assert expected in log, f"「{expected}」が記録にない"
+    assert "ライトを使えない" not in log and "読み上げられない" not in log, "ライトか読み上げが失敗した"
+    vibrations = c.device.shell("dumpsys", "vibrator_manager")
+    # durationMsは実際に震えた長さ（323msなど）なので、頼んだ長さ（effectのduration）で探す
+    assert any(f"opPkg: {PACKAGE}" in line and "duration=321}" in line for line in vibrations.splitlines()), \
+        "振動の履歴に、アプリの321msがない"
+    c.device.shell("input", "keyevent", "KEYCODE_WAKEUP")
+    c.device.shell("wm", "dismiss-keyguard")
+    time.sleep(1)
+    c.device.shell("uiautomator", "dump", "/sdcard/acceptance_ui.xml")
+    screen = c.device.shell("cat", "/sdcard/acceptance_ui.xml")
+    assert marker in screen, f"画面に「{marker}」が出ていない"
+    return "振動、ライト、読み上げ、表示"
+
+
+def check_liveliness(c: Check) -> str:
+    """Phase 1：止めるとノードが消え、始めると現れる。"""
+    c.start()
+    c.device.stop()
+    gone = c.wait_for_node(False, 15)
+    c.device.start({"router": c.device.forward_router(), **c.base})
+    back = c.wait_for_node(True, 30)
+    return f"止めて{gone:.1f}秒で消え、始めて{back:.1f}秒で現れた"
+
+
+def check_permissions(c: Check) -> str:
+    """CLAUDE.md 6：権限を拒否しても落ちず、ほかのセンサは動く。"""
+    denied = ["android.permission.CAMERA", "android.permission.ACCESS_FINE_LOCATION",
+              "android.permission.ACCESS_COARSE_LOCATION"]
+    try:
+        for p in denied:
+            c.device.shell("pm", "revoke", PACKAGE, p)
+        c.device.adb("logcat", "-b", "all", "-c")
+        c.start()
+        time.sleep(5)
+        assert c.device.shell("pidof", PACKAGE).strip(), "アプリが落ちた"
+        result = c.measure(15)
+        t = result["topics"]
+        assert t.get("imu/data", {}).get("count", 0) > 1000, "権限の要らないimu/dataが届かない"
+        assert not t.get("camera/image_raw/compressed", {}).get("count"), "権限がないのに画像が届いた"
+        crashes = c.device.adb("logcat", "-d", "-b", "crash")
+        assert PACKAGE not in crashes, f"例外で落ちた: {crashes[-500:]}"
+        return "カメラと位置情報なしで、IMUは動いた"
+    finally:
+        for p in denied:
+            c.device.shell("pm", "grant", PACKAGE, p)
+
+
+CHECKS = {
+    "rates": check_rates,
+    "clock": check_clock,
+    "commands": check_commands,
+    "liveliness": check_liveliness,
+    "permissions": check_permissions,
+}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--serial")
+    parser.add_argument("--device-name", default="pixel7a", help="アプリの端末名。名前空間は /phone/<端末名>")
+    parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="毎回の設定に足すもの")
+    parser.add_argument("checks", nargs="*", help=f"{', '.join(CHECKS)} から選ぶ。省くと全部")
+    args = parser.parse_args()
+    if unknown := [name for name in args.checks if name not in CHECKS]:
+        parser.error(f"知らない確認: {', '.join(unknown)}")
+
+    ros2 = shutil.which("ros2")
+    if not ros2:
+        sys.exit("ros2が見つからない。ROS 2の環境で実行する")
+    base = {"deviceName": args.device_name, "clockFromRouter": True, "camera": {"rateHz": 15}}
+    base.update((k, parse_value(v)) for k, v in (item.split("=", 1) for item in args.set))
+    check = Check(Device(args.serial), f"/phone/{args.device_name}", base, ros2)
+
+    failed = []
+    for name in args.checks or list(CHECKS):
+        started = time.monotonic()
+        try:
+            detail = CHECKS[name](check)
+            print(f"合格   {name}: {detail}（{time.monotonic() - started:.0f}秒）", flush=True)
+        except Exception as e:  # 1つ失敗しても、残りは確かめる
+            failed.append(name)
+            print(f"不合格 {name}: {e}", flush=True)
+    try:
+        check.start()  # 最後は普段の設定で動かしておく
+    except Exception as e:
+        print(f"最後にアプリを始め直せない: {e}")
+    print("不合格: " + ", ".join(failed) if failed else "合格")
+    sys.exit(bool(failed))
+
+
+if __name__ == "__main__":
+    main()
