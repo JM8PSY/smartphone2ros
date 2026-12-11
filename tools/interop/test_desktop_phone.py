@@ -110,3 +110,15 @@ def test_unreachable_address_fails_soon_and_the_app_can_still_be_closed(classpat
         assert time.monotonic() - started < 12
     finally:
         phone.kill()
+
+
+def test_measures_the_router_clock(phone):
+    """ルータが付けた時刻から、ルータ（このPC）の時計を測れる。同じPCなので、差はほぼ0になる。"""
+    phone.wait_for("clock ")
+    wait_until(lambda: sum(s.startswith("clock ") for s in phone.states) >= 3, 10, "3回測る")
+    for line in [s for s in phone.states if s.startswith("clock ")]:
+        difference_ms, round_trip_ms = map(float, line.split()[1:])
+        print(line)
+        # System.currentTimeMillisはミリ秒単位なので、そのぶんの誤差を許す
+        assert abs(difference_ms) < 5, line
+        assert 0 <= round_trip_ms < 50, line

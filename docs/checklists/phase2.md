@@ -5,7 +5,7 @@
 - [ ] **200Hz±5%で5分間**（エミュレータは100Hzまでなので、実機でしか確かめられない）
 
   ```bash
-  ros2 run phone_sensor_bringup measure -n /phone/pixel7a -d 300 --adb <端末番号> --expect "imu/data=200±5%" --max-gap imu/data=0.5
+  ros2 run phone_sensor_bringup measure -n /phone/pixel7a -d 300 --expect "imu/data=200±5%" --max-gap imu/data=0.5
   ```
 
   最後に「合格」と出ること。結果：
@@ -23,11 +23,10 @@
   結果：
 
 - [ ] **画面を消して10分たっても途切れない**（エミュレータでは、Dozeに入れて確認済み）。
-  電源ボタンで画面を消し、USBを抜いてWi-Fiでつないだ状態で、上のmeasureを `-d 600 --max-gap imu/data=1` にして実行する
-  （`--adb` は外す）。結果：
+  電源ボタンで画面を消し、USBを抜いてWi-Fiでつないだ状態で、上のmeasureを `-d 600 --max-gap imu/data=1` にして実行する。結果：
 
 - [ ] **画面を消したときの遅延**：Android 14からは、画面が消えている間のWi-Fiの省電力をアプリから止められない。
-  USBをつないだまま（時計の差を測るため）ルータにはWi-Fiでつなぎ、画面を点けたときと消したときで、measureの遅延を比べる。
+  ルータにはWi-Fiでつなぎ、画面を点けたときと消したときで、measureの遅延を比べる（時刻はPCの時計に合わせてあるので、USBは要らない）。
   大きく増えて困るなら、画面を点けたまま使う。結果：
 
 - [ ] **GNSS**：屋外に5分置き、`ros2 topic echo --once /phone/pixel7a/gnss/fix` の緯度と経度が地図と合う。

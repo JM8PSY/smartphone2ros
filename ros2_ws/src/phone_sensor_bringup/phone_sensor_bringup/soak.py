@@ -110,6 +110,8 @@ class DiagnosticsReader:
             row["app"] = {k: float(app[k]) for k in ("uptime_s", "java_heap_mb", "native_heap_mb")}
         if (thermal := taken.get("thermal")) and thermal["battery_c"] != "unknown":
             row["thermal"] = {"status": int(thermal["status"]), "battery_c": float(thermal["battery_c"])}
+        if clock := taken.get("clock"):
+            row["clock"] = clock  # 時刻の基準と、PCの時計との往復。合否には使わない
         return row
 
 

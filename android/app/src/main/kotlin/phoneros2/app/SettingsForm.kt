@@ -40,6 +40,9 @@ fun SettingsForm(settings: Settings, onChange: (Settings) -> Unit, onScan: () ->
         TextSetting("名前空間（空なら /phone/${settings.deviceName}）", settings.namespace, "/phone/${settings.deviceName}") {
             onChange(settings.copy(namespace = it))
         }
+        SwitchSetting("時刻をPC（ルータ）の時計に合わせる", settings.clockFromRouter) {
+            onChange(settings.copy(clockFromRouter = it))
+        }
 
         SectionTitle("センサ")
         SensorSetting("IMU", settings.imu) { onChange(settings.copy(imu = it)) }

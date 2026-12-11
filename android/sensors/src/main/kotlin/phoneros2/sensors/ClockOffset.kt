@@ -1,5 +1,6 @@
 package phoneros2.sensors
 
+import phoneros2.ros.ClockMeasurement
 import kotlin.math.abs
 
 /**
@@ -31,6 +32,54 @@ class ClockOffset {
     private companion object {
         const val SLEW_DIVISOR = 100 // 1秒に最大10ミリ秒ずつ直す
         const val STEP_NANOS = 100_000_000L
+    }
+}
+
+/**
+ * どの時計で時刻を付けているか。`/diagnostics`に出す。
+ *
+ * [phoneAheadNanos]は、端末の時計がルータ（PC）の時計より進んでいる量。ルータの時計を測れていなければnull。
+ */
+class ClockStatus(val source: String, val phoneAheadNanos: Long?, val roundTripNanos: Long?, val routerAgeNanos: Long?)
+
+/**
+ * ROSの時刻を、端末の時計とルータ（PC）の時計のどちらから付けるかを決める。時刻はすべてelapsedRealtimeNanos基準。
+ *
+ * [followRouter]なら、ルータの時計を一度でも測れた後はそちらに従う（つながっていない間も、最後に測った差を使い続ける）。
+ * 端末がネットワークにつながらず時計がずれていても、PCのROSのノードと同じ時刻で出せる。
+ */
+class RosClock(private val followRouter: Boolean) {
+    private class RouterReading(val elapsedNanos: Long, val measurement: ClockMeasurement)
+
+    private val offset = ClockOffset()
+    private var phoneOffset: Long? = null
+    private var router: RouterReading? = null
+
+    /** 端末の時計（System.currentTimeMillis）とelapsedRealtimeNanosの差を測ったとき。 */
+    @Synchronized
+    fun onPhoneClock(elapsedNanos: Long, measuredOffset: Long) {
+        phoneOffset = measuredOffset
+        if (!followRouter || router == null) offset.update(elapsedNanos, measuredOffset)
+    }
+
+    /** ルータの時計を測ったとき。 */
+    @Synchronized
+    fun onRouterClock(elapsedNanos: Long, measurement: ClockMeasurement) {
+        router = RouterReading(elapsedNanos, measurement)
+        if (followRouter) offset.update(elapsedNanos, measurement.offsetNanos)
+    }
+
+    fun toWallNanos(elapsedNanos: Long): Long = offset.toWallNanos(elapsedNanos)
+
+    @Synchronized
+    fun status(elapsedNanos: Long): ClockStatus {
+        val reading = router
+        val phone = phoneOffset
+        return ClockStatus(
+            source = if (followRouter && reading != null) "router" else "phone",
+            phoneAheadNanos = if (reading != null && phone != null) phone - reading.measurement.offsetNanos else null,
+            roundTripNanos = reading?.measurement?.roundTripNanos,
+            routerAgeNanos = reading?.let { elapsedNanos - it.elapsedNanos })
     }
 }
 

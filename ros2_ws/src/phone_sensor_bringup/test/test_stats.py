@@ -1,6 +1,6 @@
 import pytest
 
-from phone_sensor_bringup.stats import Expectation, TopicLog, clock_difference
+from phone_sensor_bringup.stats import Expectation, TopicLog, clock_difference, phone_ahead_for_delays
 
 
 def log(stamps, delays=0.0):
@@ -60,3 +60,10 @@ def test_clock_difference_uses_the_fastest_round_trip():
     difference, error = clock_difference(samples)
     assert difference == pytest.approx(5.0)
     assert error == pytest.approx(0.01)
+
+
+def test_adb_correction_is_skipped_when_the_phone_follows_the_pc_clock():
+    # 端末の時計が3年ずれていても、アプリがルータ（PC）の時計で時刻を付けていれば、補正すると逆に狂う
+    assert phone_ahead_for_delays(-102823291.9, "router") == 0.0
+    assert phone_ahead_for_delays(0.25, "phone") == 0.25
+    assert phone_ahead_for_delays(0.25, None) == 0.25  # 診断が届かない古いアプリ

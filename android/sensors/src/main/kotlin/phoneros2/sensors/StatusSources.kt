@@ -9,6 +9,7 @@ import phoneros2.cdr.DiagnosticStatus
 import phoneros2.cdr.DiagnosticStatus.Level
 import phoneros2.ros.LinkState
 import java.util.Locale
+import kotlin.math.abs
 
 /** `battery`。 */
 class BatterySource(private val env: SensorEnvironment, rateHz: Double) : AutoCloseable {
@@ -42,7 +43,7 @@ class DiagnosticsSource(
 
     private fun publish() {
         val now = SystemClock.elapsedRealtimeNanos()
-        val status = listOf(linkStatus(), thermalStatus(), appStatus(now)) +
+        val status = listOf(linkStatus(), clockStatus(), thermalStatus(), appStatus(now)) +
             monitor.update(now, env.link.stats()).map(::topicStatus)
         publisher.publish(DiagnosticArray(env.header(now, "base_link"), status))
     }
@@ -51,6 +52,28 @@ class DiagnosticsSource(
         val state = env.link.state
         val level = if (state == LinkState.Connected) Level.OK else Level.WARN
         return status(level, "link", state.toString())
+    }
+
+    /**
+     * どの時計で時刻を付けているか（`source`がrouterかphone）。`phone_ahead_ms`は、端末の時計がPCの時計より進んでいる量。
+     * PC側の計測（measure、soak）は、`source`を見て、adbで測った時計の差で補正するかを決める。
+     */
+    private fun clockStatus(): DiagnosticStatus {
+        val clock = env.clock.status()
+        val ahead = clock.phoneAheadNanos
+        val (level, message) = when {
+            clock.source == "phone" && clock.roundTripNanos == null && env.clock.followsRouter ->
+                Level.WARN to "ルータの時刻が届かないので、端末の時計を使っています"
+            clock.source == "phone" && ahead != null && abs(ahead) > CLOCK_WARN_NANOS ->
+                Level.WARN to String.format(Locale.ROOT, "端末の時計がPCと%+.1f秒ずれています", ahead / 1e9)
+            else -> Level.OK to clock.source
+        }
+        return status(
+            level, "clock", message,
+            "source" to clock.source,
+            "phone_ahead_ms" to (ahead?.let { decimal(it / 1e6) } ?: "unknown"),
+            "round_trip_ms" to (clock.roundTripNanos?.let { decimal(it / 1e6) } ?: "unknown"),
+            "measured_s_ago" to (clock.routerAgeNanos?.let { decimal(it / 1e9) } ?: "unknown"))
     }
 
     private fun thermalStatus(): DiagnosticStatus {
@@ -97,6 +120,7 @@ class DiagnosticsSource(
 
     private companion object {
         const val MEGABYTE = 1024.0 * 1024.0
+        const val CLOCK_WARN_NANOS = 500_000_000L
         val THERMAL_NAMES = listOf("none", "light", "moderate", "severe", "critical", "emergency", "shutdown")
     }
 }

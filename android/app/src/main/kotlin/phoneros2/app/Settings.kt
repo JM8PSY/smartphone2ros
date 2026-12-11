@@ -28,6 +28,11 @@ data class Settings(
     val deviceName: String = "phone",
     /** 空なら `/phone/<端末名>`。 */
     val namespace: String = "",
+    /**
+     * メッセージの時刻を、ルータ（PC）の時計に合わせる。端末の時計がずれていても、PCのノードと同じ時刻になる。
+     * falseなら、端末の時計（Androidの設定の日時）をそのまま使う。
+     */
+    val clockFromRouter: Boolean = true,
     val imu: SensorConfig = SensorConfig(true, 200.0),
     val imuVariance: ImuVarianceConfig = ImuVarianceConfig(),
     val mag: SensorConfig = SensorConfig(true, 50.0),

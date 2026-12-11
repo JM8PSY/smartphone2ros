@@ -63,7 +63,11 @@ arcore_odom ─ base_link   （ARCoreを使い、TFを出す設定にしたと�
 
 ## 単位と、分からない値
 
-- 時刻は、すべてセンサが測った時刻（`header.stamp`）。端末の時計を使うので、PCとのずれは別に測る（`measure --adb`）
+- 時刻は、すべてセンサが測った時刻（`header.stamp`）。既定では、ルータ（PC）の時計に合わせて付ける。
+  端末がネットワークにつながらず時計がずれていても（実機で3年ずれていた）、PCのノードと同じ時刻になる。
+  USBでつないだPixel 7aで、往復1〜2ミリ秒で測れた。設定の `clockFromRouter` をfalseにすると、端末の時計をそのまま使う
+- `/diagnostics` の `<端末名>: clock` に、どちらの時計か（`source`）、端末の時計がPCより進んでいる量（`phone_ahead_ms`）、
+  測ったときの往復（`round_trip_ms`）が出る。端末の時計を使う設定で、PCと0.5秒以上ずれていると警告になる
 - `gnss/fix` の高さは、WGS84楕円体からの高さ（海抜ではない）。共分散は、端末が出す68%の精度から計算する
 - `gnss/vel` は、東がx、北がyの対地速度。上下と回転は測っていないので、分散に大きな値（1e6）を入れてある。
   frame_idは `gnss_link` だが、値は端末の向きによらない。robot_localizationの `twist0` は機体から見た速度として扱うので、
@@ -81,6 +85,7 @@ arcore_odom ─ base_link   （ARCoreを使い、TFを出す設定にしたと�
 | `domainId` | 0 | `ROS_DOMAIN_ID` と同じ値 |
 | `deviceName` | 機種名から作る | 名前空間とframe_idに使う |
 | `namespace` | 空 | 空なら `/phone/<deviceName>` |
+| `clockFromRouter` | true | 時刻をルータ（PC）の時計に合わせる。falseなら端末の時計 |
 | `imu`、`mag`、`pressure`、`illuminance`、`gnss`、`battery`、`diagnostics`、`ble`、`wifi` | 上の表 | `{"enabled":真偽,"rateHz":数}` |
 | `imuVariance` | | `orientation`（rad²）、`angularVelocity`、`linearAcceleration` の分散 |
 | `gnssRaw` | false | `gnss/raw` を出す |

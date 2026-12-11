@@ -207,3 +207,28 @@ Ubuntuでは、ROS 2の環境を読み込み、`python3 -m venv --system-site-pa
 - **rclpyのノードは、`--params-file` を渡すと、どんな内容でも起動時に落ちる。** C++のノードは正常。
   launchの `Node(parameters=...)` は内部でこれを使うので、rclpyのノードには `ros_arguments=["-p", "名前:=値"]` で渡す
 - `ros2` コマンドは `--no-daemon` を付けて使う。デーモンが起動すると、出力をつないだ親プロセスが終わらなくなることがある
+
+## 10. ルータが付ける時刻（timestamping）［実測］
+
+アプリは、メッセージの時刻をルータ（PC）の時計に合わせる（`core-ros` の `RouterClockSync`）。その根拠。
+2026-12-12に、Windowsの `rmw_zenohd`（Jazzy、0.2.13）と、Pythonの `eclipse-zenoh` 1.10.2、Kotlinの `zenoh-kotlin` 1.10.2で確かめた。
+
+- rmw_zenohdの既定の設定（`DEFAULT_RMW_ZENOH_ROUTER_CONFIG.json5`）は `timestamping: { enabled: { router: true, peer: true, client: true } }`。
+  clientのセッション（時刻を付けない設定）から送ったデータには、ルータが自分の時計で時刻を付けて、ほかのセッションに配る
+- 付いた時刻の `id` はルータのZID。値はNTP64で、上位32ビットが **UNIXエポック**（1900年ではない）からの秒、下位32ビットが秒の端数。
+  例：`7718093291304720576` は 1797008628.795秒
+- 同じセッションの中の購読者には、ルータを通らずに届くので、時刻が付かない（`timestamp` が空）。ルータは、送ってきたセッションに送り返さない
+- 管理用のキー（`@/<zid>/router/**`）への問い合わせの返事にも、時刻は付かない
+
+このため、アプリは同じルータに2本目の小さなセッションを開き、1本目から送った印（キー `phoneros2/clock/<1本目のZID>`、
+8バイトの連番）を2本目で受ける。送った時刻と受けた時刻の真ん中を、ルータの時刻と比べる。往復の短いものほど正確なので、
+10秒ごとに8回送り、一番往復の短いものを使う（NTPと同じ考え方）。ROSのキーは先頭がdomain_idの数字なので、重ならない。
+
+確かめた精度：
+
+| 経路 | 往復 | PCの時計との差 |
+|---|---|---|
+| 同じPC（`tools/interop` のDesktopPhone） | 0.2〜0.3ms | 1ms未満（PCの時計の読みがミリ秒単位なので、それ以上は測れない） |
+| Pixel 7a、USB（adb reverse） | 1〜2ms | adbで測った差（誤差±17ms）と、その誤差の範囲で一致 |
+
+ルータが時刻を付けない設定のときは、印が戻ってこない。アプリは2秒で諦め、端末の時計を使う（`/diagnostics` の `clock` が警告になる）。

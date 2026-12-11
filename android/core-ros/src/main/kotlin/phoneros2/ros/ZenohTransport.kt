@@ -14,9 +14,11 @@ import io.zenoh.qos.CongestionControl
 import io.zenoh.qos.Priority
 import io.zenoh.qos.QoS
 import io.zenoh.qos.Reliability
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 /** 本物のZenohセッション。clientモードで、指定したルータだけにつなぐ。 */
-class ZenohTransport private constructor(private val session: Session) : RosTransport {
+class ZenohTransport private constructor(private val session: Session, private val config: String) : RosTransport {
     override val sessionId: String = session.info().zid().getOrThrow().toString()
 
     override val isConnected: Boolean get() = session.info().routersZid().getOrDefault(emptyList()).isNotEmpty()
@@ -54,11 +56,51 @@ class ZenohTransport private constructor(private val session: Session) : RosTran
     override fun declareSubscriber(key: String, onPayload: (ByteArray) -> Unit): AutoCloseable =
         session.declareSubscriber(keyExpr(key), callback = { onPayload(it.payload.toBytes()) }).getOrThrow()
 
+    /**
+     * 自分のセッションから送ったものは、ルータを通らずに自分に届くので、ルータの時刻が付かない。
+     * そこで、同じルータに2本目の小さなセッションを開き、そちらで受ける（docs/protocol-notes.md 10章）。
+     */
+    override fun openClockProbe(onRouterTime: (id: Long, routerNanos: Long) -> Unit): ClockProbe {
+        val key = keyExpr("$CLOCK_PREFIX/$sessionId")
+        val echo = Zenoh.open(Config.fromJson5(config).getOrThrow()).getOrThrow()
+        try {
+            val subscriber = echo.declareSubscriber(key, callback = { sample ->
+                val stamp = sample.timestamp
+                // 送った側が自分で付けた時刻なら、ルータの時刻ではない
+                if (stamp != null && stamp.id.toString() != sessionId) {
+                    val id = ByteBuffer.wrap(sample.payload.toBytes()).order(ByteOrder.LITTLE_ENDIAN).long
+                    onRouterTime(id, ntp64ToUnixNanos(stamp.ntp64.toLong()))
+                }
+            }).getOrThrow()
+            val publisher = session.declarePublisher(key, PROBE_QOS, Encoding.ZENOH_BYTES, Reliability.RELIABLE).getOrThrow()
+            return object : ClockProbe {
+                override fun send(id: Long) {
+                    val bytes = ByteBuffer.allocate(Long.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN).putLong(id).array()
+                    publisher.put(ZBytes.from(bytes)).getOrThrow()
+                }
+
+                override fun close() {
+                    publisher.close()
+                    subscriber.close()
+                    echo.close()
+                }
+            }
+        } catch (e: Exception) {
+            echo.close()
+            throw e
+        }
+    }
+
     override fun close() = session.close()
 
     companion object {
         private const val HEARTBEAT_MS = 500L
         private val PUSH_QOS = QoS(CongestionControl.DROP, Priority.DATA, express = false)
+        // カメラの画像の後ろに並ばないよう、一番高い優先度で、まとめずにすぐ送る
+        private val PROBE_QOS = QoS(CongestionControl.DROP, Priority.REALTIME, express = true)
+
+        /** ROSのキー（先頭がdomain_idの数字）や `@` で始まる管理用のキーと重ならない。 */
+        private const val CLOCK_PREFIX = "phoneros2/clock"
         private val ENDPOINT = Regex("""(tcp|udp|tls|quic)/([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+(%[A-Za-z0-9]+)?]):([0-9]{1,5})""")
 
         fun isValidEndpoint(endpoint: String): Boolean =
@@ -68,10 +110,8 @@ class ZenohTransport private constructor(private val session: Session) : RosTran
         fun open(endpoint: String): ZenohTransport {
             // 設定のJSONに埋め込むので、文字列を壊す文字は受け付けない
             require(isValidEndpoint(endpoint)) { "エンドポイントが正しくない: $endpoint" }
-            val config = Config.fromJson5(
-                """{ mode: "client", connect: { endpoints: ["$endpoint"] }, scouting: { multicast: { enabled: false } } }""",
-            ).getOrThrow()
-            return ZenohTransport(Zenoh.open(config).getOrThrow())
+            val config = """{ mode: "client", connect: { endpoints: ["$endpoint"] }, scouting: { multicast: { enabled: false } } }"""
+            return ZenohTransport(Zenoh.open(Config.fromJson5(config).getOrThrow()).getOrThrow(), config)
         }
 
         private fun keyExpr(key: String): KeyExpr = KeyExpr.tryFrom(key).getOrThrow()

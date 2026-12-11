@@ -93,6 +93,44 @@ class RosLinkTest {
     }
 
     @Test
+    fun `the connect hook runs before anything is declared and is closed with its session`() {
+        val declaredWhenCalled = CopyOnWriteArrayList<Int>()
+        val closedHooks = CopyOnWriteArrayList<RosTransport>()
+        val hooked = RosLink(
+            "/phone/a", "phone_sensor_node", domainId = 0, clockNanos = { 0 },
+            openTransport = { RecordingTransport().also { transports += it } },
+            timing = RosLink.Timing(retryMs = 20, pollMs = 10, lostTimeoutMs = 100),
+            onConnected = { transport ->
+                val recording = transport as RecordingTransport
+                declaredWhenCalled += recording.tokens.size + recording.publishers.size
+                AutoCloseable { closedHooks += transport }
+            })
+        hooked.use {
+            hooked.publisher<StringMsg>("chatter", StringMsg.TYPE)
+            hooked.start()
+            await("接続") { hooked.state == LinkState.Connected }
+            hooked.reconnect()
+            await("開き直し") { transports.size == 2 && hooked.state == LinkState.Connected }
+            assertEquals(listOf(transports[0]), closedHooks.toList())
+        }
+        assertEquals(listOf(0, 0), declaredWhenCalled.toList())
+        assertEquals(transports.toList(), closedHooks.toList())
+    }
+
+    @Test
+    fun `a failing connect hook does not keep the link from connecting`() {
+        val hooked = RosLink(
+            "/phone/a", "phone_sensor_node", domainId = 0, clockNanos = { 0 },
+            openTransport = { RecordingTransport().also { transports += it } },
+            timing = RosLink.Timing(retryMs = 20, pollMs = 10, lostTimeoutMs = 100),
+            onConnected = { throw IllegalStateException("probe failed") })
+        hooked.use {
+            hooked.start()
+            await("接続") { hooked.state == LinkState.Connected }
+        }
+    }
+
+    @Test
     fun `reconnect opens a new session even while connected`() {
         link.start()
         await("接続") { link.state == LinkState.Connected }

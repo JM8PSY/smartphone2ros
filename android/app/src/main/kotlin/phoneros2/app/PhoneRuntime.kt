@@ -3,9 +3,11 @@ package phoneros2.app
 import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import phoneros2.ros.LinkState
 import phoneros2.ros.RosLink
+import phoneros2.ros.RouterClockSync
 import phoneros2.ros.TopicStats
 import phoneros2.ros.ZenohTransport
 import phoneros2.sensors.ArCoreOptions
@@ -58,14 +60,17 @@ class PhoneRuntime(context: Context, settings: Settings, private val listener: R
 
     init {
         keepAwake(context)
-        val clock = PhoneClock().also(resources::add)
+        val clock = PhoneClock(settings.clockFromRouter).also(resources::add)
         link = RosLink(
             settings.effectiveNamespace, NODE_NAME, settings.domainId, clock::nowNanos,
             openTransport = { ZenohTransport.open(settings.router) },
             onState = {
                 Log.i(TAG, "接続: $it")
                 listener.onLink(it)
-            }).also(resources::add)
+            },
+            // ルータの時計は、合わせない設定でも測る（どれだけずれているかを/diagnosticsに出す）
+            onConnected = { RouterClockSync(it, SystemClock::elapsedRealtimeNanos, clock::onRouterClock) },
+        ).also(resources::add)
         resources += NetworkWatcher(context) {
             Log.i(TAG, "ネットワークが替わったので、つなぎ直す")
             link.reconnect()

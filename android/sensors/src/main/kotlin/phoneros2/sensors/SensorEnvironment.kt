@@ -6,9 +6,12 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
 import android.os.SystemClock
+import android.util.Log
 import phoneros2.cdr.Header
 import phoneros2.cdr.Time
+import phoneros2.ros.ClockMeasurement
 import phoneros2.ros.RosLink
+import java.util.Locale
 import java.util.Timer
 import kotlin.concurrent.fixedRateTimer
 
@@ -37,23 +40,39 @@ class SensorEnvironment(
     }
 }
 
-/** elapsedRealtimeNanosを基準にしたROS時刻。10秒ごとに実時刻との差を測り直す。 */
-class PhoneClock : AutoCloseable {
-    private val offset = ClockOffset()
+/**
+ * elapsedRealtimeNanosを基準にしたROS時刻。10秒ごとに端末の時計との差を測り直す。
+ * [followsRouter]なら、ルータの時計を測れた後はそちらに従う（[RosClock]）。
+ */
+class PhoneClock(val followsRouter: Boolean) : AutoCloseable {
+    private val clock = RosClock(followsRouter)
     private val timer: Timer
 
     init {
-        measure()
-        timer = fixedRateTimer("clock", daemon = true, initialDelay = PERIOD_MS, period = PERIOD_MS) { measure() }
+        measurePhone()
+        timer = fixedRateTimer("clock", daemon = true, initialDelay = PERIOD_MS, period = PERIOD_MS) { measurePhone() }
     }
 
-    fun toWallNanos(elapsedNanos: Long): Long = offset.toWallNanos(elapsedNanos)
+    fun toWallNanos(elapsedNanos: Long): Long = clock.toWallNanos(elapsedNanos)
 
     fun nowNanos(): Long = toWallNanos(SystemClock.elapsedRealtimeNanos())
 
-    private fun measure() {
+    /** [phoneros2.ros.RouterClockSync]が、ルータの時計を測るたびに呼ぶ。 */
+    fun onRouterClock(measurement: ClockMeasurement) {
+        val previous = clock.status(SystemClock.elapsedRealtimeNanos())
+        clock.onRouterClock(SystemClock.elapsedRealtimeNanos(), measurement)
+        if (previous.roundTripNanos == null) {
+            val ahead = clock.status(SystemClock.elapsedRealtimeNanos()).phoneAheadNanos ?: 0
+            Log.i(TAG, String.format(Locale.ROOT, "時計: ルータの時計を測った（端末の時計は%+.3f秒ずれている、往復%.1fミリ秒）",
+                ahead / 1e9, measurement.roundTripNanos / 1e6))
+        }
+    }
+
+    fun status(): ClockStatus = clock.status(SystemClock.elapsedRealtimeNanos())
+
+    private fun measurePhone() {
         val measured = measureWallOffset(SystemClock::elapsedRealtimeNanos, System::currentTimeMillis)
-        offset.update(SystemClock.elapsedRealtimeNanos(), measured)
+        clock.onPhoneClock(SystemClock.elapsedRealtimeNanos(), measured)
     }
 
     override fun close() = timer.cancel()

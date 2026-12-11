@@ -70,3 +70,12 @@ def clock_difference(samples: list[tuple[float, float, float]]) -> tuple[float, 
     """(PCで送った時刻, 端末の時刻, PCに戻った時刻)から、端末の時計が進んでいる秒数と、その誤差の上限を返す。"""
     sent, phone, returned = min(samples, key=lambda s: s[2] - s[0])
     return phone - (sent + returned) / 2, (returned - sent) / 2
+
+
+def phone_ahead_for_delays(adb_ahead: float, clock_source: str | None) -> float:
+    """遅延を計算するときに、端末の時刻から差し引く量（秒）。
+
+    アプリが時刻をルータ（PC）の時計に合わせている（/diagnosticsのclockのsourceがrouter）なら、
+    端末の時計がいくらずれていても時刻には関係しないので、adbで測った差は使わない。
+    """
+    return 0.0 if clock_source == "router" else adb_ahead

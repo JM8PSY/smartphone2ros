@@ -85,8 +85,9 @@ ros2 launch phone_sensor_bringup phones.launch.py devices:=pixel7a router:=false
 ## 測る
 
 ```bash
-# レート、途切れ、遅延。--adbを付けると、スマホとPCの時計の差を測って補正する
-ros2 run phone_sensor_bringup measure -n /phone/pixel7a -d 300 --adb <端末番号> --expect "imu/data=200±5%"
+# レート、途切れ、遅延。時刻はPCの時計に合わせてあるので、遅延はそのまま測れる
+# （設定で端末の時計を使うようにしたときは、--adb <端末番号> を付けると、時計の差を測って補正する）
+ros2 run phone_sensor_bringup measure -n /phone/pixel7a -d 300 --expect "imu/data=200±5%"
 
 # 24時間の連続稼働試験
 ros2 run phone_sensor_bringup soak -n /phone/pixel7a --hours 24 --out soak.jsonl

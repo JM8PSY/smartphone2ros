@@ -43,6 +43,11 @@ class RosLink(
     private val openTransport: () -> RosTransport,
     private val onState: (LinkState) -> Unit = {},
     private val timing: Timing = Timing(),
+    /**
+     * セッションを開くたびに、ノードやトピックを宣言する前に呼ぶ（ルータの時計を測る、など）。
+     * 戻り値はそのセッションを閉じるときに閉じる。失敗しても接続は続ける。
+     */
+    private val onConnected: (RosTransport) -> AutoCloseable? = { null },
 ) : AutoCloseable {
     /** 一時的な切断はZenohが自分でつなぎ直す。[lostTimeoutMs]待っても戻らなければ、セッションごと開き直す。 */
     class Timing(val retryMs: Long = 2000, val pollMs: Long = 500, val lostTimeoutMs: Long = 10_000)
@@ -53,6 +58,7 @@ class RosLink(
     private val lock = Any()
     private val endpoints = mutableListOf<LinkEndpoint>() // lockで守る
     private var node: RosNode? = null // lockで守る
+    private var sessionResource: AutoCloseable? = null // workerのスレッドだけが触る
     private var worker: Thread? = null
 
     @Volatile
@@ -131,6 +137,11 @@ class RosLink(
 
     private fun connect(): RosTransport {
         val transport = openTransport()
+        sessionResource = try {
+            onConnected(transport)
+        } catch (_: Exception) {
+            null
+        }
         try {
             synchronized(lock) {
                 val opened = RosNode(transport, namespace, nodeName, domainId, clockNanos)
@@ -150,6 +161,8 @@ class RosLink(
             node?.close()
             node = null
         }
+        sessionResource?.let { runCatching { it.close() } }
+        sessionResource = null
         transport.close()
     }
 

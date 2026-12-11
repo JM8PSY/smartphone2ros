@@ -9,7 +9,7 @@
 
   ```bash
   python3 tools/device/phonectl.py start --usb --set deviceName=pixel7a --set 'camera={"rateHz":30}'
-  ros2 run phone_sensor_bringup measure -n /phone/pixel7a -d 60 --adb <端末番号> --expect "camera/image_raw/compressed>=15"
+  ros2 run phone_sensor_bringup measure -n /phone/pixel7a -d 60 --expect "camera/image_raw/compressed>=15"
   ```
 
   結果：

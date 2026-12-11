@@ -18,7 +18,14 @@ fun main(args: Array<String>) {
     val (endpoint, domainId) = args
     val link = RosLink(
         "/phone/desktop", "phone_sensor_node", domainId.toInt(), ::wallClockNanos,
-        openTransport = { ZenohTransport.open(endpoint) }, onState = ::println)
+        openTransport = { ZenohTransport.open(endpoint) }, onState = ::println,
+        onConnected = { transport ->
+            // ルータは同じPCにあるので、測ったルータの時計とこのPCの時計の差は、ほぼ0になるはず
+            RouterClockSync(transport, System::nanoTime, { measured ->
+                val local = System.currentTimeMillis() * 1_000_000 - System.nanoTime()
+                println("clock ${(measured.offsetNanos - local) / 1e6} ${measured.roundTripNanos / 1e6}")
+            }, RouterClockSync.Timing(periodMs = 1_000))
+        })
     link.use {
         val chatter = link.publisher<StringMsg>("chatter", StringMsg.TYPE)
         val imu = link.publisher<Imu>("imu/data", Imu.TYPE, Qos.SENSOR_DATA)

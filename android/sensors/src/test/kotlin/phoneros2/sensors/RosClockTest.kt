@@ -1,0 +1,72 @@
+package phoneros2.sensors
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Test
+import phoneros2.ros.ClockMeasurement
+
+class RosClockTest {
+    private val second = 1_000_000_000L
+    private val ms = 1_000_000L
+
+    // 端末の時計は、ルータより3年遅れている（実機で見つけた状態）
+    private val phoneOffset = 1_694_000_000L * second
+    private val routerOffset = phoneOffset + 102_823_291L * ms
+
+    @Test
+    fun `uses the phone clock until the router has been measured`() {
+        val clock = RosClock(followRouter = true)
+        clock.onPhoneClock(0, phoneOffset)
+        assertEquals(10 * second + phoneOffset, clock.toWallNanos(10 * second))
+        assertEquals("phone", clock.status(10 * second).source)
+    }
+
+    @Test
+    fun `switches to the router clock at once and keeps it when the phone clock is read again`() {
+        val clock = RosClock(followRouter = true)
+        clock.onPhoneClock(0, phoneOffset)
+        clock.onRouterClock(1 * second, ClockMeasurement(routerOffset, 3 * ms))
+        assertEquals(2 * second + routerOffset, clock.toWallNanos(2 * second))
+        clock.onPhoneClock(10 * second, phoneOffset) // 10秒ごとに測り直しても、端末の時計には戻らない
+        assertEquals(20 * second + routerOffset, clock.toWallNanos(20 * second))
+
+        val status = clock.status(21 * second)
+        assertEquals("router", status.source)
+        assertEquals(-102_823_291L * ms, status.phoneAheadNanos)
+        assertEquals(3 * ms, status.roundTripNanos)
+        assertEquals(20 * second, status.routerAgeNanos)
+    }
+
+    @Test
+    fun `small changes of the router clock are slewed, so stamps never go backward`() {
+        val clock = RosClock(followRouter = true)
+        clock.onPhoneClock(0, phoneOffset)
+        clock.onRouterClock(0, ClockMeasurement(routerOffset, 1 * ms))
+        val before = clock.toWallNanos(10 * second)
+        clock.onRouterClock(10 * second, ClockMeasurement(routerOffset - 20 * ms, 1 * ms)) // 20ミリ秒戻す
+        val after = clock.toWallNanos(10 * second + 1 * ms)
+        assert(after > before) { "時刻が逆戻りした: $before -> $after" }
+        assertEquals(12 * second + routerOffset - 20 * ms, clock.toWallNanos(12 * second))
+    }
+
+    @Test
+    fun `can be told to keep the phone clock and still reports how far off it is`() {
+        val clock = RosClock(followRouter = false)
+        clock.onPhoneClock(0, phoneOffset)
+        clock.onRouterClock(1 * second, ClockMeasurement(routerOffset, 3 * ms))
+        assertEquals(2 * second + phoneOffset, clock.toWallNanos(2 * second))
+        val status = clock.status(2 * second)
+        assertEquals("phone", status.source)
+        assertEquals(-102_823_291L * ms, status.phoneAheadNanos)
+    }
+
+    @Test
+    fun `reports nothing about the router before it has been measured`() {
+        val clock = RosClock(followRouter = true)
+        clock.onPhoneClock(0, phoneOffset)
+        val status = clock.status(0)
+        assertNull(status.phoneAheadNanos)
+        assertNull(status.roundTripNanos)
+        assertNull(status.routerAgeNanos)
+    }
+}

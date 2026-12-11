@@ -5,8 +5,9 @@
     ros2 run phone_sensor_bringup measure -n /phone/pixel7a -d 300 --expect "imu/data=200±5%" --max-gap imu/data=0.5
     ros2 run phone_sensor_bringup measure -n /phone/pixel7a -d 60 --adb <端末番号> --json result.json
 
-遅延は「PCに届いた時刻 - header.stamp」。PCと端末の時計がずれていると、その分だけ狂う。
---adb を付けると、adb経由で時計の差を測って補正する。
+遅延は「PCに届いた時刻 - header.stamp」。アプリは既定で時刻をPC（ルータ）の時計に合わせるので、そのまま測れる。
+アプリの設定で端末の時計を使うようにしたときは、--adb を付けると、adb経由で時計の差を測って補正する
+（アプリがPCの時計に合わせているときは、/diagnosticsを見て、補正しない）。
 """
 from __future__ import annotations
 
@@ -20,7 +21,8 @@ import time
 import rclpy
 
 from phone_sensor_bringup.recorder import Recorder
-from phone_sensor_bringup.stats import Expectation, TopicLog, clock_difference
+from phone_sensor_bringup.soak import DiagnosticsReader
+from phone_sensor_bringup.stats import Expectation, TopicLog, clock_difference, phone_ahead_for_delays
 
 
 def measure_clock(serial: str, adb: str) -> tuple[float, float]:
@@ -32,16 +34,17 @@ def measure_clock(serial: str, adb: str) -> tuple[float, float]:
     return clock_difference(samples)
 
 
-def collect(namespace: str, duration: float, settle: float) -> tuple[dict[str, TopicLog], float]:
-    """(トピック名: 記録, 測り終えた時刻)を返す。"""
+def collect(namespace: str, device: str, duration: float, settle: float) -> tuple[dict[str, TopicLog], float, dict]:
+    """(トピック名: 記録, 測り終えた時刻, /diagnosticsのclockの値)を返す。"""
     rclpy.init()
     node = rclpy.create_node("phone_measure", start_parameter_services=False)
     try:
         recorder = Recorder(node, namespace)
+        diagnostics = DiagnosticsReader(node, device, namespace)
         recorder.subscribe_all(settle)
         recorder.take()
         recorder.spin(duration)
-        return recorder.take(), time.time()
+        return recorder.take(), time.time(), diagnostics.latest.get("clock", {})
     finally:
         node.destroy_node()
         rclpy.shutdown()
@@ -62,6 +65,7 @@ def print_table(summaries: dict[str, dict]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-n", "--namespace", required=True)
+    parser.add_argument("--device", help="アプリの端末名（省くと、名前空間の最後の部分）。/diagnosticsを読むのに使う")
     parser.add_argument("-d", "--duration", type=float, default=30)
     parser.add_argument("--settle", type=float, default=3, help="トピックを探す秒数")
     parser.add_argument("--adb", metavar="SERIAL", help="時計の差を測る端末（adb devicesの番号）")
@@ -71,10 +75,17 @@ def main() -> None:
     parser.add_argument("--json")
     args = parser.parse_args()
 
-    ahead, error = measure_clock(args.adb, args.adb_path) if args.adb else (0.0, None)
+    adb_ahead, error = measure_clock(args.adb, args.adb_path) if args.adb else (0.0, None)
     if error is not None:
-        print(f"端末の時計はPCより{ahead * 1000:+.1f}ms（誤差±{error * 1000:.1f}ms）")
-    logs, end = collect(args.namespace, args.duration, args.settle)
+        print(f"端末の時計はPCより{adb_ahead * 1000:+.1f}ms（誤差±{error * 1000:.1f}ms）")
+    device = args.device or args.namespace.rstrip("/").rsplit("/", 1)[-1]
+    logs, end, clock = collect(args.namespace, device, args.duration, args.settle)
+    source = clock.get("source")
+    if source == "router":
+        print(f"アプリは時刻をPCの時計に合わせている（往復{clock.get('round_trip_ms')}ms）。遅延は補正せずに測る")
+    elif source is None:
+        print(f"/diagnosticsに {device}: clock が届かない。時刻の基準が分からないので、--adbの補正をそのまま使う")
+    ahead = phone_ahead_for_delays(adb_ahead, source)
     summaries = {topic: log.summary(end, ahead) for topic, log in logs.items()}
     print_table(summaries)
 
@@ -87,7 +98,8 @@ def main() -> None:
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump({
-                "duration_s": args.duration, "phone_ahead_s": ahead, "clock_error_s": error,
+                "duration_s": args.duration, "phone_ahead_s": adb_ahead, "clock_error_s": error,
+                "clock_source": source, "delay_correction_s": ahead,
                 "topics": summaries, "problems": problems}, f, ensure_ascii=False, indent=2)
     for p in problems:
         print("不合格", p)
