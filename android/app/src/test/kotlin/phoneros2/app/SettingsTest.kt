@@ -24,7 +24,8 @@ class SettingsTest {
 
     @Test
     fun `explains what is wrong`() {
-        listOf("", "192.168.1.10", "tcp/192.168.1.10", "tcp/a b:7447", "tcp/x:7447\"]}", "tcp/x:99999").forEach {
+        listOf("", "192.168.1.10", "tcp/192.168.1.10", "tcp/a b:7447", "tcp/x:7447\"]}", "tcp/x:99999", "tcp/999.1.1.1:7447",
+            "tcp/10.0.0:7447").forEach {
             assertTrue(valid.copy(router = it).problems().single().contains("ルータ"), it)
         }
         assertTrue(valid.copy(domainId = 233).problems().single().contains("domain"))
@@ -36,6 +37,12 @@ class SettingsTest {
     fun `survives a round trip and ignores keys from a newer version`() {
         assertEquals(valid, Settings.fromJson(valid.toJson()))
         assertEquals(valid, Settings.fromJson("""{"router":"tcp/192.168.1.10:7447","deviceName":"pixel7a","future":1}"""))
+    }
+
+    @Test
+    fun `says which value could not be read`() {
+        val reason = Settings().mergeResult("""{"camera": {"lens": "telephoto"}}""").exceptionOrNull()?.message.orEmpty()
+        assertTrue("telephoto" in reason, reason)
     }
 
     @Test

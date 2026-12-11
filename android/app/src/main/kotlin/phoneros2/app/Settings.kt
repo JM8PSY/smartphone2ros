@@ -94,11 +94,14 @@ data class Settings(
     }
 
     /** JSONに書いてある項目だけを上書きする。読めないJSONならnull。 */
-    fun merge(text: String): Settings? = try {
+    fun merge(text: String): Settings? = mergeResult(text).getOrNull()
+
+    /** [merge]と同じ。読めなければ、その理由（どの値が読めないか）を持つ失敗。 */
+    fun mergeResult(text: String): Result<Settings> = try {
         val current = json.encodeToJsonElement(serializer(), this).jsonObject
-        json.decodeFromJsonElement(serializer(), current.overwrittenBy(json.parseToJsonElement(text).jsonObject))
-    } catch (_: IllegalArgumentException) { // SerializationExceptionを含む
-        null
+        Result.success(json.decodeFromJsonElement(serializer(), current.overwrittenBy(json.parseToJsonElement(text).jsonObject)))
+    } catch (e: IllegalArgumentException) { // SerializationExceptionを含む
+        Result.failure(e)
     }
 
     companion object {

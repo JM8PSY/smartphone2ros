@@ -30,6 +30,20 @@ def test_a_memory_leak_is_found():
     assert any("native_heap_mb" in p for p in report["problems"])
 
 
+def test_a_short_run_says_memory_was_not_judged():
+    # 30分では、始めのしばらく（WARM_UP_S）を除くと何も残らない。黙って合格にしない
+    report = judge([minute(i, native=30 + i * 0.5) for i in range(30)])
+    assert report["memory_judged"] is False
+    assert judge([minute(i) for i in range(120)])["memory_judged"] is True
+
+
+def test_impossible_zero_readings_are_ignored():
+    # 始め直した直後に、native_heap_mbが一度だけ0と出たことがある
+    rows = [minute(i) for i in range(120)]
+    rows[100]["app"]["native_heap_mb"] = 0.0
+    assert judge(rows)["problems"] == []
+
+
 def test_warming_up_at_the_start_is_not_a_leak():
     report = judge([minute(i, native=30 + min(i, 20) * 2) for i in range(240)])
     assert report["problems"] == []

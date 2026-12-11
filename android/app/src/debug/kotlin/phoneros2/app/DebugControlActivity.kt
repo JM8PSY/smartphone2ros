@@ -40,7 +40,9 @@ class DebugControlActivity : Activity() {
         intent.getStringExtra("settings")?.let { encoded ->
             val text = Base64.decode(encoded, Base64.DEFAULT).decodeToString()
             base.unknownKeys(text).takeIf { it.isNotEmpty() }?.let { return listOf("知らない項目: ${it.joinToString()}") }
-            val merged = base.merge(text) ?: return listOf("設定のJSONを読めない（値の形が違う）")
+            val merged = base.mergeResult(text).getOrElse {
+                return listOf("設定のJSONを読めない: ${it.message.orEmpty().lineSequence().first()}")
+            }
             merged.problems().takeIf { it.isNotEmpty() }?.let { return it }
             store.update(merged)
         }

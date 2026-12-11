@@ -108,8 +108,16 @@ class ZenohTransport private constructor(private val session: Session, private v
         private const val CLOCK_PREFIX = "phoneros2/clock"
         private val ENDPOINT = Regex("""(tcp|udp|tls|quic)/([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+(%[A-Za-z0-9]+)?]):([0-9]{1,5})""")
 
-        fun isValidEndpoint(endpoint: String): Boolean =
-            ENDPOINT.matchEntire(endpoint)?.let { it.groupValues.last().toInt() in 1..65535 } ?: false
+        fun isValidEndpoint(endpoint: String): Boolean {
+            val match = ENDPOINT.matchEntire(endpoint) ?: return false
+            val host = match.groupValues[2]
+            // 数字と点だけなら、名前ではなくIPv4のアドレス（999.1.1.1や10.0.0を、名前として通さない）
+            if (host.all { it.isDigit() || it == '.' }) {
+                val parts = host.split(".")
+                if (parts.size != 4 || parts.any { it.isEmpty() || it.length > 3 || it.toInt() > 255 }) return false
+            }
+            return match.groupValues.last().toInt() in 1..65535
+        }
 
         /** [endpoint] は `tcp/192.168.1.10:7447` の形。つながらなければ例外になる。 */
         fun open(endpoint: String): ZenohTransport {

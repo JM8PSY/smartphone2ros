@@ -19,6 +19,7 @@ MAX_GAP_S = 30.0          # ネットワークの切り替えで許している�
 MAX_LEAK_MB_PER_HOUR = 3  # 24時間で70MBほど
 EVENT_DRIVEN = {"wifi/scan", "serial/rx"}  # 何かあったときだけ届くので、黙っていても問題ではない
 WARM_UP_S = 1800          # 始めてからしばらくのメモリの増えは、漏れと見なさない
+MIN_LEAK_SPAN_S = 1800    # その後、これだけ測れたら漏れを判定する（短いと、GCの増え減りを漏れと見誤る）
 
 
 def slope_per_hour(points: list[tuple[float, float]]) -> float:
@@ -55,9 +56,12 @@ def judge(rows: list[dict]) -> dict:
             problems.append(f"{name}: {max(gaps):.1f}秒途切れた")
 
     apps = [(r["time"] - start, r["app"]) for r in rows if r.get("app")]
+    judged = [t for t, _ in apps if t >= WARM_UP_S]
+    memory_judged = bool(judged) and judged[-1] - judged[0] >= MIN_LEAK_SPAN_S
     for key in ("java_heap_mb", "native_heap_mb"):
-        slope = slope_per_hour([(t, a[key]) for t, a in apps if t >= WARM_UP_S])
-        if slope > MAX_LEAK_MB_PER_HOUR:
+        # 0以下は、読み損ね（始め直した直後に一度出たことがある）
+        slope = slope_per_hour([(t, a[key]) for t, a in apps if t >= WARM_UP_S and a[key] > 0])
+        if memory_judged and slope > MAX_LEAK_MB_PER_HOUR:
             problems.append(f"{key}: 1時間に{slope:.1f}MBずつ増えている")
     restarts = sum(b["uptime_s"] < a["uptime_s"] for (_, a), (_, b) in zip(apps, apps[1:]))
     if restarts:
@@ -67,6 +71,7 @@ def judge(rows: list[dict]) -> dict:
         "hours": (rows[-1]["time"] - start) / 3600,
         "topics": topics,
         "memory_mb": {k: [apps[0][1][k], apps[-1][1][k]] for k in ("java_heap_mb", "native_heap_mb")} if apps else {},
+        "memory_judged": memory_judged,
         "max_battery_c": max((t["battery_c"] for t in thermals), default=None),
         "max_thermal_status": max((t["status"] for t in thermals), default=None),
         "problems": problems,
@@ -80,6 +85,9 @@ def print_report(report: dict) -> None:
         print(f"{name:<32}{t['messages']:>10}{t['min_hz']:>9.2f}{t['max_hz']:>9.2f}{t['max_gap_s']:>8.2f}{t['dropped'] or 0:>9}")
     for name, (first, last) in report["memory_mb"].items():
         print(f"{name}: {first:.1f} → {last:.1f}MB")
+    if not report.get("memory_judged", True):
+        hours = (WARM_UP_S + MIN_LEAK_SPAN_S) / 3600
+        print(f"メモリの漏れは判定していない（{hours:.0f}時間以上測ると判定する）")
     print(f"最高温度: 電池{report['max_battery_c']}度、熱の段階{report['max_thermal_status']}")
     for problem in report["problems"]:
         print("不合格", problem)

@@ -24,6 +24,8 @@
 `phonectl.py --serial` と `measure --adb` は、端末が複数あるときに番号（`adb devices` の左の列）で選ぶ。
 Git Bashでは、`/phone/...` のような引数がWindowsのパスに書き換えられるので、`MSYS_NO_PATHCONV=1` を付けて実行する。
 Windowsでは、`python3` を `python` に、`ros2 ...` を `pixi run --manifest-path tools/ros-env/pixi.toml tools\ros-env\ws.bat ros2 ...` と読み替える。
+Windowsでは `ros2` に `--no-daemon` を付け、デーモンが動いていたら `ros2 daemon stop` で止める。デーモンがいると、
+ほかの `ros2` コマンドやmeasureが何も出さずに落ちることがある。端末名は12文字以内にする（docs/protocol-notes.mdの9章）。
 
 ## 自動で確かめられる分
 
