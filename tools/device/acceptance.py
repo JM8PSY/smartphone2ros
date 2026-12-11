@@ -8,7 +8,8 @@ ROS 2の環境（RMW_IMPLEMENTATION=rmw_zenoh_cpp、ros2_wsを読み込んだも
 アプリはUSB（adb reverse）でつなぐ。アプリは確かめるたびに始め直す。アプリの設定のうち、ルータ（tcp/127.0.0.1:7447）、
 端末名、clockFromRouter、カメラ（ON、15Hz。レートを測るときだけ30Hz）を書き換え、最後はその設定で動かしておく。
 権限を確かめるときにONにしたBLEスキャン、Wi-Fiスキャン、GNSSの生データは、OFFに戻す。
-人の目や耳が要ること（姿勢の向き、音が聞こえる、ライトが光る）は確かめない。
+人の目や耳が要ること（姿勢が端末の回転についてくる、音が聞こえる、ライトが光る）は確かめない。
+姿勢は、置いたままの端末で、重力と磁気と、Androidの回転ベクトルに合うことを数字で確かめる（端末を動かさない）。
 レートは1分だけ、画面を点けたまま測る。5分間のレートと、画面を消した10分間は、チェックリストのmeasureで確かめる。
 """
 from __future__ import annotations
@@ -64,13 +65,15 @@ class Check:
                 raise AssertionError(f"{timeout}秒たっても、ノードが{'見えない' if visible else '消えない'}")
         return time.monotonic() - started
 
+    def serial(self) -> str:
+        return self.device.serial or self.device.adb("get-serialno").strip()
+
     def measure(self, seconds: float, *expect: str, max_gap: tuple[str, ...] = (), adb: bool = False) -> dict:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "measure.json"
             args = ["run", "phone_sensor_bringup", "measure", "-n", self.namespace, "-d", str(seconds), "--json", str(path)]
             if adb:  # 端末の時計のずれを、アプリとは別にadbでも測る
-                serial = self.device.serial or self.device.adb("get-serialno").strip()
-                args += ["--adb", serial, "--adb-path", self.device.path]
+                args += ["--adb", self.serial(), "--adb-path", self.device.path]
             for e in expect:
                 args += ["--expect", e]
             for g in max_gap:
@@ -96,6 +99,22 @@ def check_rates(c: Check) -> str:
     assert not result["problems"], " / ".join(result["problems"])
     t = result["topics"]
     return ", ".join(f"{name} {t[name]['rate_hz']:.2f}Hz" for name in ("imu/data", "mag", "camera/image_raw/compressed"))
+
+
+def check_orientation(c: Check) -> str:
+    """Phase 2：imu/dataの姿勢が、加速度計（重力）と磁気センサに合い、Androidの回転ベクトルと同じ。"""
+    c.start()
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "attitude.json"
+        result = c.ros2("run", "phone_sensor_bringup", "attitude", "-n", c.namespace, "-d", "10",
+                        "--adb", c.serial(), "--adb-path", c.device.path, "--json", str(path), timeout=120)
+        if not path.exists():
+            raise AssertionError(f"attitudeが動かない: {(result.stderr or result.stdout).strip()[-500:]}")
+        report = json.loads(path.read_text(encoding="utf-8"))
+    assert not report["problems"], " / ".join(report["problems"])
+    heading = (f"方位は判定しない（{report['heading_note']}）" if "heading_note" in report
+               else f"磁北との差 {report['heading_deg']:+.1f}度")
+    return f"重力との差 {report['tilt_deg']:.1f}度、Androidの回転ベクトルとの差 {report['android_diff']:.3f}、{heading}"
 
 
 def check_clock(c: Check) -> str:
@@ -197,6 +216,7 @@ def check_permissions(c: Check) -> str:
 
 CHECKS = {
     "rates": check_rates,
+    "orientation": check_orientation,
     "clock": check_clock,
     "commands": check_commands,
     "liveliness": check_liveliness,

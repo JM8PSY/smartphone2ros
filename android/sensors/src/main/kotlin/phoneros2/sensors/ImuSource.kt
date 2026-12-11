@@ -18,7 +18,7 @@ class ImuVariance(val orientation: Double, val angularVelocity: Double, val line
  * Androidの端末座標（画面の右がx、上がy、手前がz）と世界座標（東、北、上）は、どちらもROSの約束（REP-103、145）と
  * 合うので、値はそのまま使う。
  */
-class ImuSource(private val env: SensorEnvironment, rateHz: Double, variance: ImuVariance) :
+class ImuSource(private val env: SensorEnvironment, rateHz: Double, private val variance: ImuVariance) :
     SensorEventListener, AutoCloseable {
     private val manager = env.context.getSystemService(SensorManager::class.java)
     private val withOrientation = env.link.publisher<Imu>("imu/data", Imu.TYPE, Qos.SENSOR_DATA, QUEUE)
@@ -27,7 +27,8 @@ class ImuSource(private val env: SensorEnvironment, rateHz: Double, variance: Im
     private val limiter = RateLimiter(rateHz)
     private val combiner = ImuCombiner { if (limiter.accept(it.timeNanos)) publish(it) }
 
-    private val orientationCovariance = diagonal(variance.orientation)
+    private var headingAccuracy: Double? = null // 端末が見積もった方位の精度（ラジアン）。センサのスレッドだけで使う
+    private var withOrientationCovariance = orientationCovariance(variance.orientation, null)
     private val angularVelocityCovariance = diagonal(variance.angularVelocity)
     private val linearAccelerationCovariance = diagonal(variance.linearAcceleration)
     private val noOrientation = DoubleArray(9).also { it[0] = -1.0 } // msgの決まりで、姿勢がない印
@@ -61,6 +62,11 @@ class ImuSource(private val env: SensorEnvironment, rateHz: Double, variance: Im
             Sensor.TYPE_ROTATION_VECTOR -> {
                 val wxyz = FloatArray(4)
                 SensorManager.getQuaternionFromVector(wxyz, v)
+                val accuracy = v.getOrNull(4)?.toDouble()
+                if (accuracy != headingAccuracy) {
+                    headingAccuracy = accuracy
+                    withOrientationCovariance = orientationCovariance(variance.orientation, accuracy)
+                }
                 combiner.onRotation(event.timestamp, Quaternion(
                     wxyz[1].toDouble(), wxyz[2].toDouble(), wxyz[3].toDouble(), wxyz[0].toDouble()))
             }
@@ -74,7 +80,7 @@ class ImuSource(private val env: SensorEnvironment, rateHz: Double, variance: Im
         fun message(orientation: Quaternion, covariance: DoubleArray) = Imu(
             header, orientation, covariance, gyro, angularVelocityCovariance, accel, linearAccelerationCovariance)
         raw.publish(message(Quaternion.IDENTITY, noOrientation))
-        sample.orientation?.let { withOrientation.publish(message(it, orientationCovariance)) }
+        sample.orientation?.let { withOrientation.publish(message(it, withOrientationCovariance)) }
     }
 
     override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
@@ -95,4 +101,15 @@ class ImuSource(private val env: SensorEnvironment, rateHz: Double, variance: Im
             it[8] = variance
         }
     }
+}
+
+/**
+ * imu/dataの姿勢の共分散。設定の分散を対角に置く。方位（z軸まわり）は、端末が見積もった方位の精度
+ * （回転ベクトルの `values[4]`、ラジアン。わからなければnullか負）の2乗のほうが大きければ、そちらにする。
+ * 磁気が乱れた場所では、端末は方位の精度を±90度（1.57rad）と出し、姿勢の方位は磁北から大きくずれる（実機で55度）。
+ */
+fun orientationCovariance(variance: Double, headingAccuracyRad: Double?): DoubleArray = DoubleArray(9).also {
+    it[0] = variance
+    it[4] = variance
+    it[8] = headingAccuracyRad?.takeIf { a -> a >= 0 }?.let { a -> maxOf(variance, a * a) } ?: variance
 }

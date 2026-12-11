@@ -26,6 +26,7 @@ setup(
             "make_qr = phone_sensor_bringup.make_qr:main",
             "soak = phone_sensor_bringup.soak:main",
             "orientation_tf = phone_sensor_bringup.orientation_tf:main",
+            "attitude = phone_sensor_bringup.attitude:main",
         ],
     },
 )
