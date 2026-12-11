@@ -19,14 +19,17 @@
 - [ ] **深度**：`ros2 topic hz /phone/pixel7a/arcore/depth` が5Hz以上。端末を少し動かしてから、1m先の壁に向け、
   画像の中央の値（ミリメートル）が1000に近い。結果：
 
+  （2026-12-12のPixel 7aは、ネットワークにつながらずARCoreを入れられないため、この欄の3項目と次の項目は未確認）
+
 - [ ] **深度の内部パラメータ**：`depth_image_proc` の `point_cloud_xyz` で、`arcore/depth` と `arcore/camera_info` を点群にし、
   幅の分かる箱を写す。rvizで測った幅と高さが、実物と1割以内で合う（深度画像とカメラ画像の縦横比が違う端末での確認）。結果：
 
 - [ ] **ARCoreを使っている間も、`camera/image_raw/compressed` が届く**（レンズはメインになる）。結果：
 
 - [ ] **BLE**：設定で「BLEスキャン」をONにする。`ros2 topic echo /phone/pixel7a/ble/scan` に周りの機器が出て、
-  ビーコンに近づくと `rssi` が0に近づく。結果：
+  ビーコンに近づくと `rssi` が0に近づく。結果：2026-12-12、Pixel 7a（Android 13）。1Hzで周りの機器（RSSI -60など）が出た。ビーコンに近づける確認は、まだ
 
-- [ ] **Wi-Fi**：設定で「Wi-Fiスキャン」をONにする。`wifi/scan` に、周りのアクセスポイントが出る。結果：
+- [x] **Wi-Fi**：設定で「Wi-Fiスキャン」をONにする。`wifi/scan` に、周りのアクセスポイントが出る。結果：2026-12-12、Pixel 7a（Android 13）。SSID、BSSID、RSSI、周波数が出た。
+  Androidの制限で2分に4回まで（90秒で4件、最長66秒あいた）
 
-- [ ] **GNSSの生データ**：設定で「GNSSの生の測定値」をONにし、屋外に置く。`gnss/raw` に、測位に使った衛星が並ぶ。結果：
+- [ ] **GNSSの生データ**：設定で「GNSSの生の測定値」をONにし、屋外に置く。`gnss/raw` に、測位に使った衛星が並ぶ。結果：2026-12-12、Pixel 7a（Android 13）、屋内。1Hzで届くが、衛星は0（屋外での確認は、まだ）
