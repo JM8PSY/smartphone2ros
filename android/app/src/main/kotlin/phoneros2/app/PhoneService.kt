@@ -29,6 +29,7 @@ class PhoneService : Service() {
     private lateinit var notifications: NotificationManager
     private var stopping = false
     private var restartAfterStop = false
+    private var grantedAtStart = emptySet<String>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -44,7 +45,12 @@ class PhoneService : Service() {
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_REFRESH) {
-            if (runtime != null) enterForeground() else if (!stopping) stopSelf()
+            if (runtime != null) {
+                enterForeground()
+                restartIfPermissionsChanged()
+            } else if (!stopping) {
+                stopSelf()
+            }
             return START_STICKY
         }
         if (!enterForeground()) {
@@ -78,8 +84,30 @@ class PhoneService : Service() {
 
     private fun startRuntime() {
         if (runtime != null) return
+        val settings = SettingsStore.get(this).settings.value
+        // 画面の開始ボタンは確かめてから押せるが、落ちた後の自動の再開は、保存された設定をそのまま使う
+        val problems = settings.problems()
+        if (problems.isNotEmpty()) {
+            Log.e(TAG, "設定が正しくないので始めない: ${problems.joinToString(" / ")}")
+            mutableStatus.value = ServiceStatus(problems = problems)
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
+        grantedAtStart = grantedPermissions()
         mutableStatus.value = ServiceStatus(running = true)
-        runtime = PhoneRuntime(this, SettingsStore.get(this).settings.value, listener)
+        runtime = PhoneRuntime(this, settings, listener)
+    }
+
+    /** センサが使う実行時の権限のうち、今許可されているもの。 */
+    private fun grantedPermissions(): Set<String> = SENSOR_PERMISSIONS.filter(::isGranted).toSet()
+
+    /** 権限が変わっていれば、センサを開き直す。権限の要るセンサは、始めたときに断られると、そのままになる。 */
+    private fun restartIfPermissionsChanged() {
+        if (runtime == null || stopping || grantedPermissions() == grantedAtStart) return
+        Log.i(TAG, "権限が変わったので、始め直す")
+        shutDown()
+        restartAfterStop = true
     }
 
     /** 権限のない種類を渡すと例外になるので、許可されたものだけにする。 */
@@ -159,6 +187,9 @@ class PhoneService : Service() {
         private const val STOPPED_NOTIFICATION_ID = 2
         private const val ACTION_STOP = "phoneros2.app.STOP"
         private const val ACTION_REFRESH = "phoneros2.app.REFRESH"
+        private val SENSOR_PERMISSIONS = listOf(
+            Manifest.permission.CAMERA, Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_SCAN)
 
         private val mutableStatus = MutableStateFlow(ServiceStatus())
         val status: StateFlow<ServiceStatus> = mutableStatus.asStateFlow()
@@ -168,6 +199,9 @@ class PhoneService : Service() {
 
         /** トピックごとの送信数。画面が見えている間だけ、画面から読みに来る。 */
         fun topicStats(): List<TopicStats> = runtime?.topicStats().orEmpty()
+
+        /** 動いているものの区別。始め直すと変わる（数え直すので、レートを数え始めからやり直す）。 */
+        fun runtimeKey(): Any? = runtime
 
         fun start(context: Context) =
             ContextCompat.startForegroundService(context, Intent(context, PhoneService::class.java))

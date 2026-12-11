@@ -58,6 +58,8 @@ class PhoneClock(val followsRouter: Boolean) : AutoCloseable {
     fun nowNanos(): Long = toWallNanos(SystemClock.elapsedRealtimeNanos())
 
     /** [phoneros2.ros.RouterClockSync]が、ルータの時計を測るたびに呼ぶ。 */
+    fun onConnecting() = clock.onConnecting()
+
     fun onRouterClock(measurement: ClockMeasurement) {
         val previous = clock.status(SystemClock.elapsedRealtimeNanos())
         clock.onRouterClock(SystemClock.elapsedRealtimeNanos(), measurement)

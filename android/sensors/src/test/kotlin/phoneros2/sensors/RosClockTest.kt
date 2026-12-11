@@ -54,6 +54,7 @@ class RosClockTest {
         // 端末がNTPで合わせていても、PCと80msずれていることはある。8秒かけて寄せるのでは、最初のメッセージがずれる
         val clock = RosClock(followRouter = true)
         clock.onPhoneClock(0, phoneOffset)
+        clock.onConnecting()
         clock.onRouterClock(1 * second, ClockMeasurement(phoneOffset + 80 * ms, 1 * ms, whileConnecting = true))
         assertEquals(1 * second + phoneOffset + 80 * ms, clock.toWallNanos(1 * second))
     }
@@ -72,6 +73,18 @@ class RosClockTest {
         far.onPhoneClock(0, phoneOffset)
         far.onRouterClock(1 * second, ClockMeasurement(routerOffset, 1 * ms))
         assertEquals(2 * second + routerOffset, far.toWallNanos(2 * second))
+    }
+
+    @Test
+    fun `a measurement while reconnecting is slewed when the first connection already sent data on the phone clock`() {
+        val clock = RosClock(followRouter = true)
+        clock.onPhoneClock(0, phoneOffset)
+        clock.onConnecting() // 1回目は、ルータの時計を測れなかった
+        val before = clock.toWallNanos(10 * second)
+        clock.onConnecting()
+        clock.onRouterClock(10 * second, ClockMeasurement(phoneOffset - 80 * ms, 1 * ms, whileConnecting = true))
+        assert(clock.toWallNanos(10 * second + 1 * ms) > before)
+        assertEquals(11 * second + phoneOffset - 10 * ms, clock.toWallNanos(11 * second))
     }
 
     @Test

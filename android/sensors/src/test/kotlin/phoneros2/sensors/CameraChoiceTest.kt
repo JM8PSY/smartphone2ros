@@ -43,6 +43,17 @@ class CameraChoiceTest {
     }
 
     @Test
+    fun `auto uses the hardware JPEG only when it is fast enough and can make the requested size`() {
+        val ms = 1_000_000L
+        // Pixel 7aのメインとインカメラは、JPEGを1920x1080より小さく出せない（YUVなら176x144から）
+        assertEquals(false, preferHardwareJpeg(jpeg = 1920 to 1440, yuv = 640 to 480, 640, 480, 16 * ms, 30.0))
+        assertEquals(true, preferHardwareJpeg(jpeg = 1280 to 720, yuv = 1280 to 720, 1280, 720, 16 * ms, 30.0))
+        assertEquals(false, preferHardwareJpeg(jpeg = 1280 to 720, yuv = 1280 to 720, 1280, 720, 50 * ms, 30.0))
+        // どちらも頼んだ大きさを出せないなら、近さが同じなのでハードウェアにする
+        assertEquals(true, preferHardwareJpeg(jpeg = 1280 to 960, yuv = 1280 to 960, 1000, 750, 16 * ms, 15.0))
+    }
+
+    @Test
     fun `size is the requested one or the nearest with the same shape`() {
         val sizes = listOf(4000 to 3000, 1920 to 1080, 1280 to 720, 640 to 480, 320 to 240)
         assertEquals(1280 to 720, chooseSize(sizes, 1280, 720))

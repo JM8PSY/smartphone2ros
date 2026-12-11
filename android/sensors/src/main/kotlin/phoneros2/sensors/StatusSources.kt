@@ -148,7 +148,8 @@ class ThermalGovernor(env: SensorEnvironment, private val camera: CameraControl,
 /** 決まった間隔で、専用のスレッドから呼ぶ。 */
 internal class Ticker(name: String, rateHz: Double, private val action: () -> Unit) : AutoCloseable {
     private val thread = SensorThread(name)
-    private val periodMs = (1000 / rateHz).toLong()
+    // 設定で0.1Hz以上に決めてあるが、0を渡されても、待たずに回り続けないようにする
+    private val periodMs = (1000 / rateHz).toLong().coerceIn(1, 3_600_000)
     private var next = SystemClock.uptimeMillis()
 
     init {

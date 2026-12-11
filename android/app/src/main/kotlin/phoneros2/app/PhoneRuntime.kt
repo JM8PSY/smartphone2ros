@@ -50,8 +50,14 @@ interface RuntimeListener {
     fun onDisplay(text: String)
 }
 
-/** 動いている間だけ存在するもの（接続とセンサ）をまとめて持つ。 */
-class PhoneRuntime(context: Context, settings: Settings, private val listener: RuntimeListener) : AutoCloseable {
+/**
+ * 動いている間だけ存在するもの（接続とセンサ）をまとめて持つ。
+ *
+ * システムのサービス（CameraManagerなど）は、アプリのContextから取る。サービスのContextはstartのたびに新しくなり、
+ * Android 13のCameraManagerは、取ったContextごとにスレッドを1本作って残す（止めて始めるたびに1本ずつ増えた）。
+ */
+class PhoneRuntime(service: Context, settings: Settings, private val listener: RuntimeListener) : AutoCloseable {
+    private val context: Context = service.applicationContext
     private val resources = ArrayDeque<AutoCloseable>()
     private val link: RosLink
     private val notices = LinkedHashMap<String, String>() // このオブジェクトのロックで守る
@@ -69,7 +75,10 @@ class PhoneRuntime(context: Context, settings: Settings, private val listener: R
                 listener.onLink(it)
             },
             // ルータの時計は、合わせない設定でも測る（どれだけずれているかを/diagnosticsに出す）
-            onConnected = { RouterClockSync(it, SystemClock::elapsedRealtimeNanos, clock::onRouterClock) },
+            onConnected = {
+                clock.onConnecting()
+                RouterClockSync(it, SystemClock::elapsedRealtimeNanos, clock::onRouterClock)
+            },
         ).also(resources::add)
         resources += NetworkWatcher(context) {
             Log.i(TAG, "ネットワークが替わったので、つなぎ直す")

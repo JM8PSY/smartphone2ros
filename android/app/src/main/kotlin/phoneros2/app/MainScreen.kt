@@ -114,8 +114,14 @@ private fun TopicList() {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            val monitor = TopicMonitor()
+            var monitor = TopicMonitor()
+            var key: Any? = null
             while (true) {
+                val current = PhoneService.runtimeKey()
+                if (current !== key) {
+                    monitor = TopicMonitor()
+                    key = current
+                }
                 reports = monitor.update(System.nanoTime(), PhoneService.topicStats())
                 delay(1000)
             }

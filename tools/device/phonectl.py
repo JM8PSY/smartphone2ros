@@ -17,12 +17,15 @@ import json
 import os
 import shutil
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 APK = REPO / "android/app/build/outputs/apk/debug/app-debug.apk"
 PACKAGE = "phoneros2.app"
 PORT = 7447
+RESULT_FILE = "files/debug_control_result.txt"  # DebugControlActivityが書く（アプリのデータの中）
 
 
 def find_adb() -> str:
@@ -68,10 +71,23 @@ class Device:
         return f"tcp/127.0.0.1:{PORT}"
 
     def _launch(self, *extras: str) -> None:
+        """アプリが受け付けたことまで確かめる（DebugControlActivityが結果をファイルに書く）。"""
         self.shell("input", "keyevent", "KEYCODE_WAKEUP")
-        out = self.shell("am", "start", "-n", f"{PACKAGE}/.DebugControlActivity", *extras)
+        self.shell("run-as", PACKAGE, "rm", "-f", RESULT_FILE)
+        out = self.shell("am", "start", "-W", "-n", f"{PACKAGE}/.DebugControlActivity", *extras)
         if "Error" in out:
             raise RuntimeError(out)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            try:
+                result = self.shell("run-as", PACKAGE, "cat", RESULT_FILE).strip()
+            except RuntimeError:  # まだ書かれていない
+                time.sleep(0.2)
+                continue
+            if result != "ok":
+                raise RuntimeError(f"アプリが受け付けない: {result}")
+            return
+        raise RuntimeError("アプリが答えない（10秒）")
 
 
 def parse_value(text: str):
@@ -96,14 +112,17 @@ def main() -> None:
     args = parser.parse_args()
 
     device = Device(args.serial)
-    if args.command == "install":
-        device.install()
-    elif args.command == "stop":
-        device.stop()
-    else:
-        settings = {"router": device.forward_router() if args.usb else args.router}
-        settings.update((k, parse_value(v)) for k, v in (item.split("=", 1) for item in args.set))
-        device.start(settings, args.reset)
+    try:
+        if args.command == "install":
+            device.install()
+        elif args.command == "stop":
+            device.stop()
+        else:
+            settings = {"router": device.forward_router() if args.usb else args.router}
+            settings.update((k, parse_value(v)) for k, v in (item.split("=", 1) for item in args.set))
+            device.start(settings, args.reset)
+    except RuntimeError as e:
+        sys.exit(str(e))
 
 
 if __name__ == "__main__":

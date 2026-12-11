@@ -6,7 +6,8 @@
 
 ROS 2の環境（RMW_IMPLEMENTATION=rmw_zenoh_cpp、ros2_wsを読み込んだもの）で実行する。ルータは別に動かしておき、
 アプリはUSB（adb reverse）でつなぐ。アプリは確かめるたびに始め直す。アプリの設定のうち、ルータ（tcp/127.0.0.1:7447）、
-端末名、clockFromRouter、カメラのレート（15Hz、レートを測るときだけ30Hz）を書き換え、最後はその設定で動かしておく。
+端末名、clockFromRouter、カメラ（ON、15Hz。レートを測るときだけ30Hz）を書き換え、最後はその設定で動かしておく。
+権限を確かめるときにONにしたBLEスキャン、Wi-Fiスキャン、GNSSの生データは、OFFに戻す。
 人の目や耳が要ること（姿勢の向き、音が聞こえる、ライトが光る）は確かめない。
 レートは1分だけ、画面を点けたまま測る。5分間のレートと、画面を消した10分間は、チェックリストのmeasureで確かめる。
 """
@@ -35,6 +36,7 @@ CLOCK_SLACK_S = 0.005  # アプリとadbで測った端末の時計のずれの�
 DENIED = ["android.permission.CAMERA", "android.permission.ACCESS_FINE_LOCATION",
           "android.permission.ACCESS_COARSE_LOCATION", "android.permission.BLUETOOTH_SCAN",
           "android.permission.POST_NOTIFICATIONS"]
+PERMISSION_CHECK_OFF = {"gnssRaw": False, "ble": {"enabled": False}, "wifi": {"enabled": False}}
 
 
 class Check:
@@ -102,14 +104,20 @@ def check_clock(c: Check) -> str:
     c.start()
     result = c.measure(20, adb=True)
     assert result.get("clock_source") == "router", f"時刻の基準が {result.get('clock_source')}"
-    check, adb_error, error = result.get("clock_check_s"), result.get("adb_error_s"), result.get("clock_error_s")
+    adb_ahead, adb_error = result.get("phone_ahead_s"), result.get("adb_error_s")
+    assert adb_error is not None, "adbで時計を測れない（measureが古いなら、colcon buildし直す）"
+    check, error = result.get("clock_check_s"), result.get("clock_error_s")
     assert check is not None, "アプリとadbで測った、端末の時計のずれを比べられない"
     allowed = adb_error + (error or 0) + CLOCK_SLACK_S
     assert abs(check) <= allowed, f"アプリとadbで測ったずれが{check * 1000:+.1f}ms違う（{allowed * 1000:.1f}msまで）"
-    delays = result["topics"].get("imu/data", {}).get("delay_ms")
-    assert delays, "imu/dataが届かない"
-    assert 0 <= delays["median"] < MAX_IMU_DELAY_MS, f"imu/dataの遅延の中央値が{delays['median']:.1f}ms"
-    return f"adbとの差 {check * 1000:+.1f}ms（{allowed * 1000:.1f}msまで）、imu/dataの遅延の中央値 {delays['median']:.1f}ms"
+    imu = result["topics"].get("imu/data", {})
+    assert imu.get("delay_ms"), "imu/dataが届かない"
+    assert not imu.get("backward_stamps"), f"imu/dataの時刻が{imu['backward_stamps']}回逆戻りした"
+    median = imu["delay_ms"]["median"]
+    assert 0 <= median < MAX_IMU_DELAY_MS, f"imu/dataの遅延の中央値が{median:.1f}ms"
+    # 端末の時計がもともとPCとほぼ合っていると、アプリが時計を合わせなくても、ずれの比べ方では見分けられない
+    note = "" if abs(adb_ahead) > allowed else "（端末の時計がPCとほぼ同じなので、時計を合わせていることは確かめられない）"
+    return f"adbとの差 {check * 1000:+.1f}ms（{allowed * 1000:.1f}msまで）、imu/dataの遅延の中央値 {median:.1f}ms{note}"
 
 
 def check_commands(c: Check) -> str:
@@ -165,7 +173,7 @@ def check_permissions(c: Check) -> str:
         for p in DENIED:
             c.device.shell("pm", "revoke", PACKAGE, p)
         c.device.adb("logcat", "-b", "all", "-c")
-        c.start(gnss={"enabled": True}, gnssRaw=True, ble={"enabled": True}, wifi={"enabled": True})
+        c.start(gnss={"enabled": True}, gnssRaw=True, ble={"enabled": True}, wifi={"enabled": True})  # カメラはbaseでON
         time.sleep(5)
         assert c.device.shell("pidof", PACKAGE).strip(), "アプリが落ちた"
         result = c.measure(15)
@@ -181,6 +189,10 @@ def check_permissions(c: Check) -> str:
                 c.device.shell("pm", "grant", PACKAGE, p)
             except Exception as e:
                 print(f"権限を戻せない（手で許可する）: {p}: {e}", file=sys.stderr)
+        try:  # 設定は保存されるので、ONにしたものを戻す
+            c.device.start({"router": c.device.forward_router(), **c.base, **PERMISSION_CHECK_OFF})
+        except Exception as e:
+            print(f"BLE、Wi-Fiスキャン、GNSSの生データをOFFに戻せない: {e}", file=sys.stderr)
 
 
 CHECKS = {
@@ -205,7 +217,7 @@ def main() -> None:
     ros2 = shutil.which("ros2")
     if not ros2:
         sys.exit("ros2が見つからない。ROS 2の環境で実行する")
-    base = {"deviceName": args.device_name, "clockFromRouter": True, "camera": {"rateHz": 15}}
+    base = {"deviceName": args.device_name, "clockFromRouter": True, "camera": {"enabled": True, "rateHz": 15}}
     base.update((k, parse_value(v)) for k, v in (item.split("=", 1) for item in args.set))
     check = Check(Device(args.serial), f"/phone/{args.device_name}", base, ros2)
 

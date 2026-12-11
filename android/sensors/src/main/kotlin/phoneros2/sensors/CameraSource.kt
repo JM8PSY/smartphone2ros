@@ -68,7 +68,10 @@ class CameraSource(private val env: SensorEnvironment, private val options: Came
         useHardwareJpeg = when (options.encoder) {
             JpegEncoder.HARDWARE -> true
             JpegEncoder.SOFTWARE -> false
-            JpegEncoder.AUTO -> jpegFrameNanos(jpeg) <= 1e9 / options.rateHz
+            JpegEncoder.AUTO -> bestSize(ImageFormat.YUV_420_888).let { yuv ->
+                preferHardwareJpeg(jpeg.width to jpeg.height, yuv.width to yuv.height, options.width, options.height,
+                    jpegFrameNanos(jpeg), options.rateHz)
+            }
         }
         size = if (useHardwareJpeg) jpeg else bestSize(ImageFormat.YUV_420_888)
         cameraInfo = cameraInfoFactory()

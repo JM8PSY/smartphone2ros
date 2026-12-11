@@ -57,6 +57,7 @@ class RosClock(private val followRouter: Boolean) {
     private val offset = ClockOffset()
     private var phoneOffset: Long? = null
     private var router: RouterReading? = null
+    private var connections = 0
 
     /** 端末の時計（System.currentTimeMillis）とelapsedRealtimeNanosの差を測ったとき。 */
     @Synchronized
@@ -67,16 +68,16 @@ class RosClock(private val followRouter: Boolean) {
 
     /**
      * ルータの時計を測ったとき。
-     * - 端末の時計からルータの時計に切り替えるときは、つなぐ途中（データを出し始める前）に測ったものなら、すぐに従う。
-     *   そこで測れず、端末の時計で出し始めた後なら、端末の時計が変えられたときと同じ（100msを超えるずれだけ、すぐに従う）。
-     *   それより小さいずれで、出した時刻が戻らないように
+     * - 端末の時計からルータの時計に切り替えるときは、最初につなぐ途中（データを出し始める前）に測ったものなら、すぐに従う。
+     *   そこで測れず、端末の時計で出し始めた後なら（つなぎ直したときを含む）、端末の時計が変えられたときと同じ
+     *   （100msを超えるずれだけ、すぐに従う）。それより小さいずれで、出した時刻が戻らないように
      * - その後は、1秒を超える変化（PCの時計が変えられた）でなければ少しずつ寄せる。1回だけずれた測り方をしても、時刻が跳ばない
      */
     @Synchronized
     fun onRouterClock(elapsedNanos: Long, measurement: ClockMeasurement) {
         val step = when {
             router != null -> ROUTER_STEP_NANOS
-            measurement.whileConnecting -> 0
+            measurement.whileConnecting && connections <= 1 -> 0
             else -> ClockOffset.STEP_NANOS
         }
         router = RouterReading(elapsedNanos, measurement)
@@ -84,6 +85,12 @@ class RosClock(private val followRouter: Boolean) {
     }
 
     fun toWallNanos(elapsedNanos: Long): Long = offset.toWallNanos(elapsedNanos)
+
+    /** ルータにつなぐたびに、時計を測り始める前に呼ぶ。 */
+    @Synchronized
+    fun onConnecting() {
+        connections++
+    }
 
     private companion object {
         const val ROUTER_STEP_NANOS = 1_000_000_000L

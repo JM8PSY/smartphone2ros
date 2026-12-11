@@ -49,14 +49,15 @@ interface ClockProbe : AutoCloseable {
  * 往復が短いものほど行きと帰りの偏りの影響が小さいので、何回か送って一番短いものを使う。
  * 作るときに一度測り終えてから戻る（その後に宣言したトピックは、初めからルータの時刻で出せる）。
  * 以後は[Timing.periodMs]ごとに測り直し、そのたびに[onMeasured]を呼ぶ。測れなければ何もしない。
- * 往復を開けなかったときは、次の回に開き直す。
+ * 往復を開けなかったときは、次の回に開き直す。[Timing.patience]回続けて返事がなければ、閉じて開き直す
+ * （1本目のセッションだけがルータにつなぎ直し、2本目がつなぎ直せなかったとき）。
  *
  * 次の回は使わない。ただし[Timing.patience]回続いたら、それが今の状態だとして使う。
  * - 一番短い往復が、最近の回の最短の2倍と[Timing.slackMs]を超える。回線が混んで、行きか帰りだけが遅れていることが多い。
- *   続くなら、経路が変わった（その回からを、比べる相手にする）
+ *   続くなら、経路が変わった（その回からを、比べる相手にする）。つないだときの最初の1回も、比べる相手にする
  * - ルータの時計が、ほかの機器の時刻に引っ張られていた（[isPhysicalStamp]でない印がある）。
  *   続くなら、時計の進んだ機器がずっとデータを送っている（ルータの時計は、その分だけ進んだまま）
- * 最初の1回は、使える値が出るまで、続けて測り直す。
+ * 最初の1回は、使える値が出るまで、期限まで続けて測り直す。
  */
 class RouterClockSync(
     private val transport: RosTransport,
@@ -85,6 +86,7 @@ class RouterClockSync(
     private val recentBest = ArrayDeque<Long>() // 最近の回の、一番短い往復
     private var slowInARow = 0
     private var pulledInARow = 0
+    private var emptyInARow = 0
     private var nextId = 0L
     @Volatile private var closed = false
     private val worker: Thread?
@@ -134,7 +136,12 @@ class RouterClockSync(
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(budgetMs)
         while (!closed && System.nanoTime() < deadline) {
             val probes = round(deadline)
-            if (probes.isEmpty()) return // 返事がない。次の回に測る
+            if (probes.isEmpty()) {
+                if (first) continue // 最初の1回は、期限まで試す
+                if (++emptyInARow >= timing.patience) reopen()
+                return // 次の回に測る
+            }
+            emptyInARow = 0
             val best = probes.minBy { it.measurement.roundTripNanos }.measurement
             val pulled = probes.any { !it.physical }
             val usual = recentBest.minOrNull()
@@ -142,12 +149,9 @@ class RouterClockSync(
             val skip = (pulled && pulledInARow < timing.patience) || (slow && slowInARow < timing.patience)
             pulledInARow = if (pulled) pulledInARow + 1 else 0
             slowInARow = if (slow) slowInARow + 1 else 0
-            // 最初の1回は、まだ何も送っていない空いた回線で測るので、比べる相手にしない
-            if (!first) {
-                if (slow && !skip) recentBest.clear() // 遅いままなので、経路が変わった
-                recentBest.addLast(best.roundTripNanos)
-                if (recentBest.size > timing.history) recentBest.removeFirst()
-            }
+            if (slow && !skip) recentBest.clear() // 遅いままなので、経路が変わった
+            recentBest.addLast(best.roundTripNanos)
+            if (recentBest.size > timing.history) recentBest.removeFirst()
             if (skip) {
                 if (first) continue
                 return
@@ -155,6 +159,13 @@ class RouterClockSync(
             if (!closed) onMeasured(if (connecting) best.copy(whileConnecting = true) else best)
             return
         }
+    }
+
+    /** 閉じて、次の回に開き直す。 */
+    private fun reopen() {
+        emptyInARow = 0
+        runCatching { probe?.close() }
+        probe = null
     }
 
     /** 1回分の印を送る。2つ続けて返事がなければ（ルータが時刻を付けない、切れている）、そこでやめる。 */

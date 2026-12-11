@@ -15,6 +15,7 @@ import com.google.ar.core.CameraIntrinsics
 import com.google.ar.core.Config
 import com.google.ar.core.Frame
 import com.google.ar.core.Session
+import com.google.ar.core.TrackingFailureReason
 import com.google.ar.core.TrackingState
 import com.google.ar.core.exceptions.CameraNotAvailableException
 import com.google.ar.core.exceptions.NotYetAvailableException
@@ -97,6 +98,7 @@ class ArCoreSource(
     private var timeBase: CameraTimeBase? = null
     private val velocity = VelocityEstimator()
     private var tracking = false
+    private var trackingNotice: String? = "" // 最後に出した知らせ。""は、まだ出していない
     private var mountingKnown = false
     private var lastFrame = 0L
     private var closed = false
@@ -174,6 +176,12 @@ class ArCoreSource(
             tracking = nowTracking
             velocity.reset()
             Log.i(TAG, "ARCore: ${if (tracking) "追跡中" else "追跡が途切れた（${frame.camera.trackingFailureReason}）"}")
+        }
+        val notice = if (nowTracking) null
+            else "ARCore：位置を追えていません（${frame.camera.trackingFailureReason.describe()}）。pose、odom、深度は、追えるまで出ません"
+        if (notice != trackingNotice) {
+            trackingNotice = notice
+            env.notice("arcore-tracking", notice)
         }
         if (tracking) {
             publishMounting(frame)
@@ -268,6 +276,7 @@ class ArCoreSource(
         session?.close()
         session = null
         tracking = false
+        trackingNotice = "" // 開き直したら、追えているかをまた知らせる
         velocity.reset()
     }
 
@@ -348,4 +357,12 @@ private class OffscreenGl : AutoCloseable {
         EGL14.eglReleaseThread()
         EGL14.eglTerminate(display)
     }
+}
+
+private fun TrackingFailureReason.describe() = when (this) {
+    TrackingFailureReason.INSUFFICIENT_LIGHT -> "暗すぎます"
+    TrackingFailureReason.EXCESSIVE_MOTION -> "動きが速すぎます"
+    TrackingFailureReason.INSUFFICIENT_FEATURES -> "写っているものの模様が足りません"
+    TrackingFailureReason.CAMERA_UNAVAILABLE -> "カメラを使えません"
+    else -> "端末をゆっくり動かしてください"
 }
