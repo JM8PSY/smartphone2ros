@@ -58,21 +58,23 @@ class ZenohTransport private constructor(private val session: Session, private v
 
     /**
      * 自分のセッションから送ったものは、ルータを通らずに自分に届くので、ルータの時刻が付かない。
-     * そこで、同じルータに2本目の小さなセッションを開き、そちらで受ける（docs/protocol-notes.md 10章）。
+     * そこで、同じルータに2本目の小さなセッションを開き、そこから送った印を、このセッションで受ける
+     * （docs/protocol-notes.md 10章）。このセッションの送り側は画像などで混むので、印は空いている2本目から送る。
      */
-    override fun openClockProbe(onRouterTime: (id: Long, routerNanos: Long) -> Unit): ClockProbe {
+    override fun openClockProbe(onRouterTime: (id: Long, routerNtp64: Long) -> Unit): ClockProbe {
         val key = keyExpr("$CLOCK_PREFIX/$sessionId")
+        val routers = session.info().routersZid().getOrThrow().map { it.toString() }.toSet()
         val echo = Zenoh.open(Config.fromJson5(config).getOrThrow()).getOrThrow()
         try {
-            val subscriber = echo.declareSubscriber(key, callback = { sample ->
+            val subscriber = session.declareSubscriber(key, callback = { sample ->
                 val stamp = sample.timestamp
-                // 送った側が自分で付けた時刻なら、ルータの時刻ではない
-                if (stamp != null && stamp.id.toString() != sessionId) {
+                // ルータが付けた時刻だけを使う（送った側が自分の時計で付けたものではなく）
+                if (stamp != null && stamp.id.toString() in routers) {
                     val id = ByteBuffer.wrap(sample.payload.toBytes()).order(ByteOrder.LITTLE_ENDIAN).long
-                    onRouterTime(id, ntp64ToUnixNanos(stamp.ntp64.toLong()))
+                    onRouterTime(id, stamp.ntp64.toLong())
                 }
             }).getOrThrow()
-            val publisher = session.declarePublisher(key, PROBE_QOS, Encoding.ZENOH_BYTES, Reliability.RELIABLE).getOrThrow()
+            val publisher = echo.declarePublisher(key, PROBE_QOS, Encoding.ZENOH_BYTES, Reliability.RELIABLE).getOrThrow()
             return object : ClockProbe {
                 override fun send(id: Long) {
                     val bytes = ByteBuffer.allocate(Long.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN).putLong(id).array()
@@ -96,7 +98,7 @@ class ZenohTransport private constructor(private val session: Session, private v
     companion object {
         private const val HEARTBEAT_MS = 500L
         private val PUSH_QOS = QoS(CongestionControl.DROP, Priority.DATA, express = false)
-        // カメラの画像の後ろに並ばないよう、一番高い優先度で、まとめずにすぐ送る
+        // まとめずにすぐ送る
         private val PROBE_QOS = QoS(CongestionControl.DROP, Priority.REALTIME, express = true)
 
         /** ROSのキー（先頭がdomain_idの数字）や `@` で始まる管理用のキーと重ならない。 */

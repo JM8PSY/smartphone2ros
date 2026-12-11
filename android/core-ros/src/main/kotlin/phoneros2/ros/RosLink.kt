@@ -127,7 +127,6 @@ class RosLink(
                 running = signals.poll(timing.retryMs, TimeUnit.MILLISECONDS) != Signal.STOP
                 continue
             }
-            signals.remove(Signal.RECONNECT) // 開いている間に来た要求は、もう満たされている
             state = LinkState.Connected
             running = watch(transport) != Signal.STOP
             disconnect(transport)
@@ -136,6 +135,8 @@ class RosLink(
     }
 
     private fun connect(): RosTransport {
+        // 開いている間に来た要求（ネットワークが替わった）は、開き終えてから応える。開く前の要求は、これで満たされる
+        signals.remove(Signal.RECONNECT)
         val transport = openTransport()
         sessionResource = try {
             onConnected(transport)

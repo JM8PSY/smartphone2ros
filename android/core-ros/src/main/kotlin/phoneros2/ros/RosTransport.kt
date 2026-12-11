@@ -18,9 +18,9 @@ interface RosTransport : AutoCloseable {
 
     /**
      * ルータの時計を測る往復を用意する（[RouterClockSync]が使う）。[onRouterTime]は、送った印と、ルータがそれに付けた時刻
-     * （UNIXエポックからのナノ秒）を受け取る。通信路のスレッドから呼ばれる。できない通信路ならnull。
+     * （ZenohのNTP64のまま）を受け取る。通信路のスレッドから呼ばれる。できない通信路ならnull。
      */
-    fun openClockProbe(onRouterTime: (id: Long, routerNanos: Long) -> Unit): ClockProbe? = null
+    fun openClockProbe(onRouterTime: (id: Long, routerNtp64: Long) -> Unit): ClockProbe? = null
 }
 
 interface TransportPublisher : AutoCloseable {

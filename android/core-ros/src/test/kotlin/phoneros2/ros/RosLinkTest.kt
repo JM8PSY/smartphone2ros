@@ -118,6 +118,27 @@ class RosLinkTest {
     }
 
     @Test
+    fun `a network change while connecting is not lost`() {
+        lateinit var hooked: RosLink
+        var first = true
+        hooked = RosLink(
+            "/phone/a", "phone_sensor_node", domainId = 0, clockNanos = { 0 },
+            openTransport = { RecordingTransport().also { transports += it } },
+            timing = RosLink.Timing(retryMs = 20, pollMs = 10, lostTimeoutMs = 100),
+            onConnected = {
+                if (first) { // 1本目を開いている間に、Wi-FiからLTEに替わった
+                    first = false
+                    hooked.reconnect()
+                }
+                null
+            })
+        hooked.use {
+            hooked.start()
+            await("開き直し") { transports.size == 2 && hooked.state == LinkState.Connected }
+        }
+    }
+
+    @Test
     fun `a failing connect hook does not keep the link from connecting`() {
         val hooked = RosLink(
             "/phone/a", "phone_sensor_node", domainId = 0, clockNanos = { 0 },

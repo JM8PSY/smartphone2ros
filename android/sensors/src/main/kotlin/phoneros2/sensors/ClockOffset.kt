@@ -19,18 +19,21 @@ class ClockOffset {
     @Volatile
     private var state: State? = null
 
-    /** [elapsedNanos]の時点で測った差を渡す。最初の1回は、変換を使う前に呼ぶ。 */
-    fun update(elapsedNanos: Long, measuredOffset: Long) {
+    /**
+     * [elapsedNanos]の時点で測った差を渡す。最初の1回は、変換を使う前に呼ぶ。
+     * 今の差から[stepNanos]より離れていれば、少しずつではなく、すぐに従う。
+     */
+    fun update(elapsedNanos: Long, measuredOffset: Long, stepNanos: Long = STEP_NANOS) {
         val current = state?.at(elapsedNanos)
-        val from = if (current == null || abs(measuredOffset - current) > STEP_NANOS) measuredOffset else current
+        val from = if (current == null || abs(measuredOffset - current) > stepNanos) measuredOffset else current
         state = State(elapsedNanos, from, measuredOffset)
     }
 
     fun toWallNanos(elapsedNanos: Long): Long =
         elapsedNanos + checkNotNull(state) { "まだ一度も測っていない" }.at(elapsedNanos)
 
-    private companion object {
-        const val SLEW_DIVISOR = 100 // 1秒に最大10ミリ秒ずつ直す
+    companion object {
+        private const val SLEW_DIVISOR = 100 // 1秒に最大10ミリ秒ずつ直す
         const val STEP_NANOS = 100_000_000L
     }
 }
@@ -62,14 +65,22 @@ class RosClock(private val followRouter: Boolean) {
         if (!followRouter || router == null) offset.update(elapsedNanos, measuredOffset)
     }
 
-    /** ルータの時計を測ったとき。 */
+    /**
+     * ルータの時計を測ったとき。端末の時計からルータの時計に切り替えるときは、すぐに従う。
+     * その後は、1秒を超える変化（PCの時計が変えられた）でなければ少しずつ寄せる。1回だけずれた測り方をしても、時刻が跳ばない。
+     */
     @Synchronized
     fun onRouterClock(elapsedNanos: Long, measurement: ClockMeasurement) {
+        val first = router == null
         router = RouterReading(elapsedNanos, measurement)
-        if (followRouter) offset.update(elapsedNanos, measurement.offsetNanos)
+        if (followRouter) offset.update(elapsedNanos, measurement.offsetNanos, if (first) 0 else ROUTER_STEP_NANOS)
     }
 
     fun toWallNanos(elapsedNanos: Long): Long = offset.toWallNanos(elapsedNanos)
+
+    private companion object {
+        const val ROUTER_STEP_NANOS = 1_000_000_000L
+    }
 
     @Synchronized
     fun status(elapsedNanos: Long): ClockStatus {

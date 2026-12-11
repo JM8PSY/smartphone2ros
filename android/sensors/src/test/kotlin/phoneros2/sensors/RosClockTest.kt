@@ -50,6 +50,26 @@ class RosClockTest {
     }
 
     @Test
+    fun `the first router measurement is applied at once even when it is close to the phone clock`() {
+        // 端末がNTPで合わせていても、PCと80msずれていることはある。8秒かけて寄せるのでは、最初のメッセージがずれる
+        val clock = RosClock(followRouter = true)
+        clock.onPhoneClock(0, phoneOffset)
+        clock.onRouterClock(1 * second, ClockMeasurement(phoneOffset + 80 * ms, 1 * ms))
+        assertEquals(1 * second + phoneOffset + 80 * ms, clock.toWallNanos(1 * second))
+    }
+
+    @Test
+    fun `later router changes below a second are slewed, so one bad round cannot make stamps jump`() {
+        val clock = RosClock(followRouter = true)
+        clock.onPhoneClock(0, phoneOffset)
+        clock.onRouterClock(0, ClockMeasurement(routerOffset, 1 * ms))
+        clock.onRouterClock(10 * second, ClockMeasurement(routerOffset + 150 * ms, 1 * ms))
+        assertEquals(11 * second + routerOffset + 10 * ms, clock.toWallNanos(11 * second))
+        clock.onRouterClock(20 * second, ClockMeasurement(routerOffset + 3 * second, 1 * ms)) // PCの時計が大きく変えられた
+        assertEquals(20 * second + routerOffset + 3 * second, clock.toWallNanos(20 * second))
+    }
+
+    @Test
     fun `can be told to keep the phone clock and still reports how far off it is`() {
         val clock = RosClock(followRouter = false)
         clock.onPhoneClock(0, phoneOffset)

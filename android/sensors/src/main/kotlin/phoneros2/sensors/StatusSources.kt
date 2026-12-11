@@ -64,6 +64,8 @@ class DiagnosticsSource(
         val (level, message) = when {
             clock.source == "phone" && clock.roundTripNanos == null && env.clock.followsRouter ->
                 Level.WARN to "ルータの時刻が届かないので、端末の時計を使っています"
+            clock.source == "router" && (clock.routerAgeNanos ?: 0) > CLOCK_STALE_NANOS ->
+                Level.WARN to String.format(Locale.ROOT, "ルータの時計を%.0f秒測れていません", clock.routerAgeNanos!! / 1e9)
             clock.source == "phone" && ahead != null && abs(ahead) > CLOCK_WARN_NANOS ->
                 Level.WARN to String.format(Locale.ROOT, "端末の時計がPCと%+.1f秒ずれています", ahead / 1e9)
             else -> Level.OK to clock.source
@@ -121,6 +123,7 @@ class DiagnosticsSource(
     private companion object {
         const val MEGABYTE = 1024.0 * 1024.0
         const val CLOCK_WARN_NANOS = 500_000_000L
+        const val CLOCK_STALE_NANOS = 60_000_000_000L // 10秒ごとに測るので、6回続けて測れなかった
         val THERMAL_NAMES = listOf("none", "light", "moderate", "severe", "critical", "emergency", "shutdown")
     }
 }
