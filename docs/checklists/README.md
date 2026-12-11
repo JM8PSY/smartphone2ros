@@ -24,3 +24,14 @@
 `phonectl.py --serial` と `measure --adb` は、端末が複数あるときに番号（`adb devices` の左の列）で選ぶ。
 Git Bashでは、`/phone/...` のような引数がWindowsのパスに書き換えられるので、`MSYS_NO_PATHCONV=1` を付けて実行する。
 Windowsでは、`python3` を `python` に、`ros2 ...` を `pixi run --manifest-path tools/ros-env/pixi.toml tools\ros-env\ws.bat ros2 ...` と読み替える。
+
+## 自動で確かめられる分
+
+各フェーズのうち、人の目や耳が要らないもの（レート、時刻がPCの時計に合っていること、PCからの命令、ノードの出入り、
+権限を拒否したとき）は、まとめて確かめられる。上の準備をしてから、ROS 2の環境で実行する（adbにPATHを通しておく）。
+
+```bash
+python3 tools/device/acceptance.py --serial <端末番号>
+```
+
+アプリの設定のうち、端末名、`clockFromRouter`、カメラのレートを書き換える。2026-12-12にPixel 7a（Android 13）で、すべて合格した。
