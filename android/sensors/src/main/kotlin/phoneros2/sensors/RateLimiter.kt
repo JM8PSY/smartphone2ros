@@ -16,8 +16,10 @@ class RateLimiter(rateHz: Double) {
         if (previous != null && timeNanos - previous < periodNanos * CLOSE_ENOUGH && timeNanos < due - periodNanos * EARLY) {
             return false
         }
-        // 予定を積み上げると平均が合う。間が空いた後や、予定より遅い周期のときは、今から数え直す
-        due = if (previous == null || timeNanos - due > periodNanos / 2) timeNanos + periodNanos else due + periodNanos
+        // 予定の近くに来たものは、予定を積み上げると平均が合う。予定より1周期以上遅れたとき（間が空いた、源が遅い）と、
+        // 予定よりずっと早く素通ししたとき（少し速い源）は、予定が離れていかないよう、今から数え直す
+        val nearSchedule = previous != null && timeNanos >= due - periodNanos * EARLY && timeNanos - due <= periodNanos
+        due = (if (nearSchedule) due else timeNanos) + periodNanos
         last = timeNanos
         return true
     }

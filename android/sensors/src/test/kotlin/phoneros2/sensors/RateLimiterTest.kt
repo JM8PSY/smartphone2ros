@@ -33,6 +33,28 @@ class RateLimiterTest {
     }
 
     @Test
+    fun `reaches the target when the source is a little more than the close-enough margin`() {
+        // Pixel 7aのLSM6DSVは、200Hzを頼むと約237Hzで届く。以前は3つに1つしか捨てず、158Hzになった
+        assertEquals(2000, passed(sourceHz = 237.0, targetHz = 200.0), 2)
+        assertEquals(2000, passed(sourceHz = 240.0, targetHz = 200.0), 2)
+        assertEquals(2000, passed(sourceHz = 480.0, targetHz = 200.0), 2)
+    }
+
+    @Test
+    fun `thins out at once when the source speeds up after running a little fast`() {
+        // 208Hzを素通ししている間に予定が先へ進みすぎると、速くなった後で長く捨て続けてしまう
+        val limiter = RateLimiter(200.0)
+        val slow = (0 until 208 * 60).map { it * 1e9 / 208 }
+        val start = slow.last() + 1e9 / 208
+        val fast = (0 until 480 * 2).map { start + it * 1e9 / 480 }
+        slow.forEach { limiter.accept(it.toLong()) }
+        val accepted = fast.filter { limiter.accept(it.toLong()) }
+        assertEquals(400, accepted.size, 2)
+        val longestGapMs = accepted.zipWithNext { a, b -> (b - a) / 1e6 }.max()
+        assert(longestGapMs < 10) { "間隔が${longestGapMs}msあいた" }
+    }
+
+    @Test
     fun `does not burst after the source has been silent`() {
         val limiter = RateLimiter(10.0)
         val times = listOf(0L) + (0 until 30).map { 5_000_000_000 + it * 33_333_333L }
