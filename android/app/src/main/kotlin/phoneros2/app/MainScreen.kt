@@ -107,7 +107,7 @@ private fun StatusCard(status: ServiceStatus) {
 internal fun ErrorText(text: String) =
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
 
-/** 送っているトピックと、1秒ごとのレート。画面が見えている間だけ測る。 */
+/** 送っているトピックと、そのレート（数秒の平均を1秒ごとに更新する）。画面が見えている間だけ測る。 */
 @Composable
 private fun TopicList() {
     var reports by remember { mutableStateOf(emptyList<TopicReport>()) }

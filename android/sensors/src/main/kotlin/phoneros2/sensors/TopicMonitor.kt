@@ -10,22 +10,35 @@ data class TopicReport(
     val level get() = if (newlyDropped > 0) Level.WARN else Level.OK
 }
 
-/** 累計の数から、前回との差でレートを出す。 */
+/**
+ * 累計の数から、レートを出す。1秒ごとに呼ばれる。
+ *
+ * 1秒の差だけだと、10Hzのトピックが位相で10件と11件の間を行き来する。[WINDOW_NANOS]前までさかのぼって数えて、ならす。
+ */
 class TopicMonitor {
-    private var lastNanos = 0L
-    private var last = emptyMap<String, TopicStats>()
+    private class Snapshot(val nanos: Long, val stats: Map<String, TopicStats>)
+
+    private val history = ArrayDeque<Snapshot>()
 
     fun update(nowNanos: Long, stats: List<TopicStats>): List<TopicReport> {
-        val seconds = (nowNanos - lastNanos) / 1e9
+        val previous = history.lastOrNull()
+        // 窓より古いものは、窓の端の1つを残して捨てる
+        while (history.size > 1 && nowNanos - history[1].nanos >= WINDOW_NANOS) history.removeFirst()
+        val oldest = history.firstOrNull()
         val reports = stats.map { now ->
-            val before = last[now.topic]
+            val base = oldest?.stats?.get(now.topic)
+            val seconds = oldest?.let { (nowNanos - it.nanos) / 1e9 } ?: 0.0
             TopicReport(
                 now.topic,
-                rateHz = if (before == null || seconds <= 0) 0.0 else (now.published - before.published) / seconds,
-                now.published, now.dropped, newlyDropped = now.dropped - (before?.dropped ?: 0))
+                rateHz = if (base == null || seconds <= 0) 0.0 else (now.published - base.published) / seconds,
+                now.published, now.dropped,
+                newlyDropped = now.dropped - (previous?.stats?.get(now.topic)?.dropped ?: 0))
         }
-        lastNanos = nowNanos
-        last = stats.associateBy { it.topic }
+        history.addLast(Snapshot(nowNanos, stats.associateBy { it.topic }))
         return reports
+    }
+
+    private companion object {
+        const val WINDOW_NANOS = 5_000_000_000L
     }
 }

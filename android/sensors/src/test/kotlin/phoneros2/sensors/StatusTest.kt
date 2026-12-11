@@ -50,6 +50,18 @@ class StatusTest {
     }
 
     @Test
+    fun `the rate is averaged over a few seconds, so a 10 Hz topic does not flicker to 11 Hz`() {
+        // 1秒ごとに数えると、位相によって10件と11件が交互に入る（実機の画面で、10Hzの気圧が11.0Hzと出た）
+        val monitor = TopicMonitor()
+        var published = 0L
+        val rates = (0..20).map { second ->
+            published += if (second % 3 == 0) 11 else 10 // 平均は約10.33Hz
+            monitor.update(second * 1_000_000_000L, listOf(TopicStats("/p/pressure", published, 0))).single().rateHz
+        }
+        rates.drop(6).forEach { assertEquals(10.33, it, 0.25) }
+    }
+
+    @Test
     fun `drops raise a warning only while they happen`() {
         val monitor = TopicMonitor()
         monitor.update(0, listOf(TopicStats("/p/imu/data", 0, 0)))
