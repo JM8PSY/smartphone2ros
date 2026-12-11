@@ -22,33 +22,35 @@ class RouterClockTest {
     @Test
     fun `tells a physical stamp from one the router made up while its clock was pulled ahead`() {
         // 本物のrmw_zenohdで、普段の時刻は下位4ビットが0、未来の時刻を受け取った後は1ずつ増える数になった
-        assertTrue(isPhysicalStamp(7718093291304720576 and 0xF.inv().toLong()))
-        assertFalse(isPhysicalStamp((7718093291304720576 and 0xF.inv().toLong()) + 1))
+        assertTrue(isPhysicalStamp(7718093291304720576 and 0xFL.inv()))
+        assertFalse(isPhysicalStamp((7718093291304720576 and 0xFL.inv()) + 1))
     }
 
     /**
      * 端末の時刻（elapsed）を進めるのは、このテストだけ。ルータは[routerAhead]だけ進んだ時計を持つ。
-     * [logical]がtrueを返した印には、引っ張られた時計の時刻（下位ビットが0でない）を付ける。
+     * [logical]がtrueを返した印には、[pull]だけ先に引っ張られた時計の時刻（下位ビットが0でない）を付ける。
+     * 最初の[failedOpens]回は、開けない。
      */
     private class FakeRouter(
         private val routerAhead: Long, private val delays: Iterator<Pair<Long, Long>>,
-        private val logical: (Long) -> Boolean = { false },
+        private val logical: (Long) -> Boolean = { false }, private val pull: Long = 250_000_000L,
+        private val failedOpens: Int = 0,
     ) {
         var now = 1_000_000_000L
         private val executor = Executors.newSingleThreadScheduledExecutor()
-        var opened = 0
+        @Volatile var opened = 0
         @Volatile var sent = 0
 
         fun transport(): RosTransport = object : FakeTransportBase() {
             override fun openClockProbe(onRouterTime: (Long, Long) -> Unit): ClockProbe {
-                opened++
+                if (++opened <= failedOpens) error("2本目のセッションを開けない")
                 return object : ClockProbe {
                     override fun send(id: Long) {
                         // 行きと帰りの遅れ（ナノ秒）。時刻はテストが進める
                         val (up, down) = delays.next()
                         synchronized(this@FakeRouter) { now += up }
-                        val physical = unixNanosToNtp64(now + routerAhead) and 0xF.inv().toLong()
-                        val stamp = if (logical(id)) physical + 3 else physical
+                        val stamp = if (logical(id)) (unixNanosToNtp64(now + routerAhead + pull) and 0xFL.inv()) + 3
+                            else unixNanosToNtp64(now + routerAhead) and 0xFL.inv()
                         synchronized(this@FakeRouter) { now += down }
                         sent++
                         executor.execute { onRouterTime(id, stamp) }
@@ -81,30 +83,69 @@ class RouterClockTest {
     }
 
     @Test
-    fun `skips a round in which the router clock was pulled ahead by another machine`() {
+    fun `measures again at once when the router clock was pulled ahead by another machine`() {
         val ms = 1_000_000L
-        val router = FakeRouter(0, generateSequence { 1 * ms to 1 * ms }.iterator(), logical = { it % 8 != 0L })
+        // 1回目の4つのうち2つが、250ms先に引っ張られた時計の時刻。その回を捨てて、すぐに測り直す
+        val router = FakeRouter(0, generateSequence { 1 * ms to 1 * ms }.iterator(), logical = { it <= 2 })
         val measured = CopyOnWriteArrayList<ClockMeasurement>()
         RouterClockSync(router.transport(), { router.now }, { measured += it }, fastTiming).close()
         router.close()
-        assertEquals(0, measured.size)
+        assertEquals(1, measured.size)
+        assertEquals(8, router.sent)
+        assertEquals(0.0, measured[0].offsetNanos.toDouble(), 8.0)
     }
+
+    @Test
+    fun `follows a router clock that stays pulled a little ahead, as by a PC whose clock runs fast`() {
+        val ms = 1_000_000L
+        // ずっと半分が引っ張られている。3回続けて捨てたら、それがこのルータの時計だとして使う
+        val router = FakeRouter(0, generateSequence { 1 * ms to 1 * ms }.iterator(), logical = { it % 2 == 0L }, pull = 2 * ms)
+        val measured = CopyOnWriteArrayList<ClockMeasurement>()
+        RouterClockSync(router.transport(), { router.now }, { measured += it }, fastTiming).close()
+        router.close()
+        assertEquals(1, measured.size)
+        assertEquals(16, router.sent)
+    }
+
+    private fun runUntil(router: FakeRouter, count: Int, timing: RouterClockSync.Timing): List<Pair<ClockMeasurement, Int>> {
+        val measured = CopyOnWriteArrayList<Pair<ClockMeasurement, Int>>() // 測った値と、それまでに送った印の数
+        val sync = RouterClockSync(router.transport(), { router.now }, { measured += it to router.sent }, timing)
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (measured.size < count && System.nanoTime() < deadline) Thread.sleep(5)
+        sync.close()
+        router.close()
+        assert(measured.size >= count) { "${count}回測れていない: $measured" }
+        return measured
+    }
+
+    private val periodicTiming = RouterClockSync.Timing(probes = 4, gapMs = 0, periodMs = 20, replyTimeoutMs = 200, firstSyncMs = 1_000)
 
     @Test
     fun `skips a round whose round trips are much longer than usual, as when the uplink is full of images`() {
         val ms = 1_000_000L
-        // 1回目は往復2ms。2回目は行きだけ300ms詰まる（そのまま使うと150msずれる）
-        val delays = (List(4) { 1 * ms to 1 * ms } + List(4) { 300 * ms to 1 * ms } + List(400) { 1 * ms to 1 * ms }).iterator()
-        val router = FakeRouter(0, delays)
-        val measured = CopyOnWriteArrayList<ClockMeasurement>()
-        val sync = RouterClockSync(router.transport(), { router.now }, { measured += it },
-            RouterClockSync.Timing(probes = 4, gapMs = 0, periodMs = 20, replyTimeoutMs = 200, firstSyncMs = 1_000))
-        val deadline = System.nanoTime() + 5_000_000_000L
-        while (measured.size < 2 && System.nanoTime() < deadline) Thread.sleep(5)
-        sync.close()
-        router.close()
-        assert(measured.size >= 2) { "3回目が測れていない: $measured" }
-        measured.forEach { assertEquals(2 * ms, it.roundTripNanos) }
+        // 1、2回目は往復2ms。3回目は行きだけ300ms詰まる（そのまま使うと150msずれる）。4回目は戻る
+        val delays = (List(8) { 1 * ms to 1 * ms } + List(4) { 300 * ms to 1 * ms } + List(400) { 1 * ms to 1 * ms }).iterator()
+        val measured = runUntil(FakeRouter(0, delays), 3, periodicTiming)
+        measured.forEach { assertEquals(2 * ms, it.first.roundTripNanos) }
+        assertEquals(16, measured[2].second)
+    }
+
+    @Test
+    fun `takes longer round trips as the new normal once they last, as after the route changed`() {
+        val ms = 1_000_000L
+        // 最初の測定は、まだ何も送っていない空いた回線なので、比べる相手にしない
+        val delays = (List(8) { 1 * ms to 1 * ms } + List(400) { 300 * ms to 1 * ms }).iterator()
+        val measured = runUntil(FakeRouter(0, delays), 4, periodicTiming)
+        assertEquals(listOf(2 * ms, 2 * ms, 301 * ms, 301 * ms), measured.take(4).map { it.first.roundTripNanos })
+        assertEquals(listOf(true, false, false, false), measured.take(4).map { it.first.whileConnecting })
+        assertEquals(listOf(4, 8, 24, 28), measured.take(4).map { it.second }) // 3〜5回目を捨て、6回目から使う
+    }
+
+    @Test
+    fun `opens the probe again later when it could not be opened`() {
+        val router = FakeRouter(0, generateSequence { 1_000_000L to 1_000_000L }.iterator(), failedOpens = 1)
+        runUntil(router, 1, periodicTiming)
+        assertEquals(2, router.opened)
     }
 
     @Test
@@ -113,6 +154,7 @@ class RouterClockTest {
         val measured = CopyOnWriteArrayList<ClockMeasurement>()
         val sync = RouterClockSync(router.transport(), { router.now }, { measured += it }, fastTiming)
         assertEquals(1, measured.size)
+        assertTrue(measured[0].whileConnecting)
         sync.close()
         router.close()
     }
@@ -120,9 +162,12 @@ class RouterClockTest {
     @Test
     fun `gives up quietly when the router does not stamp samples`() {
         val measured = CopyOnWriteArrayList<ClockMeasurement>()
+        var sent = 0
         val silent = object : FakeTransportBase() {
             override fun openClockProbe(onRouterTime: (Long, Long) -> Unit) = object : ClockProbe {
-                override fun send(id: Long) = Unit
+                override fun send(id: Long) {
+                    sent++
+                }
                 override fun close() = Unit
             }
         }
@@ -130,6 +175,7 @@ class RouterClockTest {
         RouterClockSync(silent, System::nanoTime, { measured += it },
             RouterClockSync.Timing(probes = 4, gapMs = 0, periodMs = 3_600_000, replyTimeoutMs = 50, firstSyncMs = 300)).close()
         assertEquals(0, measured.size)
+        assertEquals(2, sent) // 2つ続けて返事がなければ、その回は終える
         assert(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) < 2_000)
     }
 

@@ -122,3 +122,15 @@ def test_measures_the_router_clock(phone):
         # System.currentTimeMillisはミリ秒単位なので、そのぶんの誤差を許す
         assert abs(difference_ms) < 5, line
         assert 0 <= round_trip_ms < 50, line
+
+
+def test_keeps_measuring_the_router_clock_after_a_quick_router_restart(phone, router):
+    """rmw_zenohdは起動するたびにZIDが変わる。10秒以内に起動し直すと、セッションはそのまま新しいルータにつなぎ直すので、
+    最初のルータのZIDを覚えて比べていると、それ以後の時刻をすべて捨ててしまう。"""
+    wait_until(lambda: sum(s.startswith("clock ") for s in phone.states) >= 1, 10, "1回測る")
+    router.stop()
+    router.start()
+    restarted = len(phone.states)
+    wait_until(lambda: sum(s.startswith("clock ") for s in phone.states[restarted:]) >= 3, 20,
+               lambda: f"再起動の後に3回測る（{phone.states[restarted:]}）")
+    print("再起動の後:", [s for s in phone.states[restarted:] if not s.startswith("clock ")])

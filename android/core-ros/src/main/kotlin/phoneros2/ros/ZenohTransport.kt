@@ -63,13 +63,15 @@ class ZenohTransport private constructor(private val session: Session, private v
      */
     override fun openClockProbe(onRouterTime: (id: Long, routerNtp64: Long) -> Unit): ClockProbe {
         val key = keyExpr("$CLOCK_PREFIX/$sessionId")
-        val routers = session.info().routersZid().getOrThrow().map { it.toString() }.toSet()
         val echo = Zenoh.open(Config.fromJson5(config).getOrThrow()).getOrThrow()
+        var subscriber: AutoCloseable? = null
         try {
-            val subscriber = session.declareSubscriber(key, callback = { sample ->
+            // 送った側（2本目）が自分の時計で付けた時刻は使わない。ルータのIDは、ルータを起動し直すたびに変わるので、
+            // 決めておけない（セッションは、10秒以内なら同じまま、起動し直したルータにつなぎ直す）
+            val own = setOf(sessionId, echo.info().zid().getOrThrow().toString())
+            subscriber = session.declareSubscriber(key, callback = { sample ->
                 val stamp = sample.timestamp
-                // ルータが付けた時刻だけを使う（送った側が自分の時計で付けたものではなく）
-                if (stamp != null && stamp.id.toString() in routers) {
+                if (stamp != null && stamp.id.toString() !in own) {
                     val id = ByteBuffer.wrap(sample.payload.toBytes()).order(ByteOrder.LITTLE_ENDIAN).long
                     onRouterTime(id, stamp.ntp64.toLong())
                 }
@@ -88,6 +90,7 @@ class ZenohTransport private constructor(private val session: Session, private v
                 }
             }
         } catch (e: Exception) {
+            subscriber?.close()
             echo.close()
             throw e
         }

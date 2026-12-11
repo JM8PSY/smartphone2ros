@@ -66,14 +66,21 @@ class RosClock(private val followRouter: Boolean) {
     }
 
     /**
-     * ルータの時計を測ったとき。端末の時計からルータの時計に切り替えるときは、すぐに従う。
-     * その後は、1秒を超える変化（PCの時計が変えられた）でなければ少しずつ寄せる。1回だけずれた測り方をしても、時刻が跳ばない。
+     * ルータの時計を測ったとき。
+     * - 端末の時計からルータの時計に切り替えるときは、つなぐ途中（データを出し始める前）に測ったものなら、すぐに従う。
+     *   そこで測れず、端末の時計で出し始めた後なら、端末の時計が変えられたときと同じ（100msを超えるずれだけ、すぐに従う）。
+     *   それより小さいずれで、出した時刻が戻らないように
+     * - その後は、1秒を超える変化（PCの時計が変えられた）でなければ少しずつ寄せる。1回だけずれた測り方をしても、時刻が跳ばない
      */
     @Synchronized
     fun onRouterClock(elapsedNanos: Long, measurement: ClockMeasurement) {
-        val first = router == null
+        val step = when {
+            router != null -> ROUTER_STEP_NANOS
+            measurement.whileConnecting -> 0
+            else -> ClockOffset.STEP_NANOS
+        }
         router = RouterReading(elapsedNanos, measurement)
-        if (followRouter) offset.update(elapsedNanos, measurement.offsetNanos, if (first) 0 else ROUTER_STEP_NANOS)
+        if (followRouter) offset.update(elapsedNanos, measurement.offsetNanos, step)
     }
 
     fun toWallNanos(elapsedNanos: Long): Long = offset.toWallNanos(elapsedNanos)

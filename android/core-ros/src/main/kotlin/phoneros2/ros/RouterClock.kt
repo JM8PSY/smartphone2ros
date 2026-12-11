@@ -31,8 +31,11 @@ fun isPhysicalStamp(ntp64: Long): Boolean = ntp64 and LOGICAL_MASK == 0L
 
 private const val LOGICAL_MASK = 0xFL
 
-/** 端末の時刻（[RouterClockSync]に渡した時計）に[offsetNanos]を足すと、ルータの時刻になる。 */
-data class ClockMeasurement(val offsetNanos: Long, val roundTripNanos: Long)
+/**
+ * 端末の時刻（[RouterClockSync]に渡した時計）に[offsetNanos]を足すと、ルータの時刻になる。
+ * [whileConnecting]は、つなぐ途中（このセッションでデータを出し始める前）に測ったもの。
+ */
+data class ClockMeasurement(val offsetNanos: Long, val roundTripNanos: Long, val whileConnecting: Boolean = false)
 
 /** ルータに時刻を付けてもらうための往復。[send]した[id]が、ルータの付けた時刻と一緒に戻ってくる。 */
 interface ClockProbe : AutoCloseable {
@@ -46,13 +49,17 @@ interface ClockProbe : AutoCloseable {
  * 往復が短いものほど行きと帰りの偏りの影響が小さいので、何回か送って一番短いものを使う。
  * 作るときに一度測り終えてから戻る（その後に宣言したトピックは、初めからルータの時刻で出せる）。
  * 以後は[Timing.periodMs]ごとに測り直し、そのたびに[onMeasured]を呼ぶ。測れなければ何もしない。
+ * 往復を開けなかったときは、次の回に開き直す。
  *
- * 次の回は使わない（[onMeasured]を呼ばない）。
- * - 一番短い往復でも、最近の回の最短の2倍と[Timing.slackMs]を超える回。回線が混んで、行きか帰りだけが遅れていることが多い
- * - ルータの時計が、ほかの機器の時刻に引っ張られていた回（[isPhysicalStamp]でない印が半分以上）
+ * 次の回は使わない。ただし[Timing.patience]回続いたら、それが今の状態だとして使う。
+ * - 一番短い往復が、最近の回の最短の2倍と[Timing.slackMs]を超える。回線が混んで、行きか帰りだけが遅れていることが多い。
+ *   続くなら、経路が変わった（その回からを、比べる相手にする）
+ * - ルータの時計が、ほかの機器の時刻に引っ張られていた（[isPhysicalStamp]でない印がある）。
+ *   続くなら、時計の進んだ機器がずっとデータを送っている（ルータの時計は、その分だけ進んだまま）
+ * 最初の1回は、使える値が出るまで、続けて測り直す。
  */
 class RouterClockSync(
-    transport: RosTransport,
+    private val transport: RosTransport,
     private val elapsedNanos: () -> Long,
     private val onMeasured: (ClockMeasurement) -> Unit,
     private val timing: Timing = Timing(),
@@ -67,64 +74,109 @@ class RouterClockSync(
         /** 往復の短さを比べる回の数（既定で5分）。 */
         val history: Int = 30,
         val slackMs: Long = 5,
+        val patience: Int = 3,
     )
 
     private class Reply(val id: Long, val routerNtp64: Long, val receivedNanos: Long)
+    private class Probe(val measurement: ClockMeasurement, val physical: Boolean)
 
     private val replies = LinkedBlockingQueue<Reply>()
-    private val probe: ClockProbe? = transport.openClockProbe { id, routerNtp64 ->
-        replies += Reply(id, routerNtp64, elapsedNanos())
-    }
+    @Volatile private var probe: ClockProbe? = null
     private val recentBest = ArrayDeque<Long>() // 最近の回の、一番短い往復
+    private var slowInARow = 0
+    private var pulledInARow = 0
     private var nextId = 0L
     @Volatile private var closed = false
     private val worker: Thread?
 
     init {
+        var started: Thread? = null
         try {
-            worker = probe?.let {
+            val opened = openProbe()
+            if (opened == true) {
                 try {
-                    measure(timing.firstSyncMs)
+                    measure(timing.firstSyncMs, first = true, connecting = true)
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                 }
-                thread(name = "router-clock", isDaemon = true) {
-                    try {
-                        while (!closed) {
-                            Thread.sleep(timing.periodMs)
-                            measure(timing.periodMs)
-                        }
-                    } catch (_: InterruptedException) {
-                        // closeで終わる
-                    }
-                }
             }
+            if (opened != false) started = startWorker()
         } catch (e: Throwable) {
             probe?.close() // 2本目のセッションを残さない
             throw e
         }
+        worker = started
     }
 
-    private fun measure(budgetMs: Long) {
-        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(budgetMs)
-        val samples = ArrayList<ClockMeasurement>()
-        var pulled = 0
-        while (samples.size + pulled < timing.probes && System.nanoTime() < deadline && !closed) {
-            val (sample, physical) = roundTrip(deadline) ?: continue
-            if (physical) samples += sample else pulled++
-            if (samples.size + pulled < timing.probes && timing.gapMs > 0) sleepUntil(deadline, timing.gapMs)
+    /** 開けたらtrue、この通信路では測れないならfalse、開けなかった（次の回に開き直す）ならnull。 */
+    private fun openProbe(): Boolean? = try {
+        val opened = transport.openClockProbe { id, routerNtp64 -> replies += Reply(id, routerNtp64, elapsedNanos()) }
+        probe = opened
+        opened != null
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun startWorker() = thread(name = "router-clock", isDaemon = true) {
+        try {
+            while (!closed) {
+                Thread.sleep(timing.periodMs)
+                val reopened = probe == null
+                if (reopened && openProbe() != true) continue
+                measure(timing.periodMs, first = reopened, connecting = false)
+            }
+        } catch (_: InterruptedException) {
+            // closeで終わる
         }
-        if (samples.isEmpty() || pulled >= samples.size) return
-        val best = samples.minBy { it.roundTripNanos }
-        val usual = recentBest.minOrNull()
-        recentBest.addLast(best.roundTripNanos)
-        if (recentBest.size > timing.history) recentBest.removeFirst()
-        if (usual != null && best.roundTripNanos > usual * 2 + TimeUnit.MILLISECONDS.toNanos(timing.slackMs)) return
-        if (!closed) onMeasured(best)
     }
 
-    /** 1回往復させる。(測った値, ルータが実際の時刻から付けたか)。返事がなければnull。 */
-    private fun roundTrip(deadline: Long): Pair<ClockMeasurement, Boolean>? {
+    private fun measure(budgetMs: Long, first: Boolean, connecting: Boolean) {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(budgetMs)
+        while (!closed && System.nanoTime() < deadline) {
+            val probes = round(deadline)
+            if (probes.isEmpty()) return // 返事がない。次の回に測る
+            val best = probes.minBy { it.measurement.roundTripNanos }.measurement
+            val pulled = probes.any { !it.physical }
+            val usual = recentBest.minOrNull()
+            val slow = usual != null && best.roundTripNanos > usual * 2 + TimeUnit.MILLISECONDS.toNanos(timing.slackMs)
+            val skip = (pulled && pulledInARow < timing.patience) || (slow && slowInARow < timing.patience)
+            pulledInARow = if (pulled) pulledInARow + 1 else 0
+            slowInARow = if (slow) slowInARow + 1 else 0
+            // 最初の1回は、まだ何も送っていない空いた回線で測るので、比べる相手にしない
+            if (!first) {
+                if (slow && !skip) recentBest.clear() // 遅いままなので、経路が変わった
+                recentBest.addLast(best.roundTripNanos)
+                if (recentBest.size > timing.history) recentBest.removeFirst()
+            }
+            if (skip) {
+                if (first) continue
+                return
+            }
+            if (!closed) onMeasured(if (connecting) best.copy(whileConnecting = true) else best)
+            return
+        }
+    }
+
+    /** 1回分の印を送る。2つ続けて返事がなければ（ルータが時刻を付けない、切れている）、そこでやめる。 */
+    private fun round(deadline: Long): List<Probe> {
+        val probes = ArrayList<Probe>()
+        var unanswered = 0
+        for (i in 1..timing.probes) {
+            if (closed || System.nanoTime() >= deadline) break
+            val probe = roundTrip(deadline)
+            if (probe != null) {
+                probes += probe
+                unanswered = 0
+            } else if (++unanswered >= 2) {
+                break
+            }
+            if (i < timing.probes && timing.gapMs > 0) sleepUntil(deadline, timing.gapMs)
+        }
+        return probes
+    }
+
+    /** 1回往復させる。返事がなければnull。 */
+    private fun roundTrip(deadline: Long): Probe? {
         val id = ++nextId
         val sentNanos = elapsedNanos()
         try {
@@ -141,7 +193,7 @@ class RouterClockSync(
             if (reply.id != id) continue // 前の印が遅れて戻ってきた
             val roundTrip = reply.receivedNanos - sentNanos
             val offset = ntp64ToUnixNanos(reply.routerNtp64) - (sentNanos + roundTrip / 2)
-            return ClockMeasurement(offset, roundTrip) to isPhysicalStamp(reply.routerNtp64)
+            return Probe(ClockMeasurement(offset, roundTrip), isPhysicalStamp(reply.routerNtp64))
         }
     }
 
