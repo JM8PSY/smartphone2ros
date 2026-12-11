@@ -1,6 +1,6 @@
 import pytest
 
-from phone_sensor_bringup.soak import judge, slope_per_hour
+from phone_sensor_bringup.soak import judge, print_report, slope_per_hour
 
 
 def minute(i, rate=200.0, gap=0.02, native=30.0, dropped=0, uptime=None):
@@ -42,6 +42,18 @@ def test_impossible_zero_readings_are_ignored():
     rows = [minute(i) for i in range(120)]
     rows[100]["app"]["native_heap_mb"] = 0.0
     assert judge(rows)["problems"] == []
+
+
+def test_a_value_that_is_never_read_is_not_judged():
+    assert judge([minute(i, native=0.0) for i in range(180)])["memory_judged"] is False
+
+
+def test_a_run_without_diagnostics_says_so(capsys):
+    rows = [minute(i) for i in range(120)]
+    for row in rows:
+        del row["app"]
+    print_report(judge(rows))
+    assert "診断" in capsys.readouterr().out
 
 
 def test_warming_up_at_the_start_is_not_a_leak():

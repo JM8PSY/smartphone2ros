@@ -83,7 +83,7 @@ class Device:
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             try:
-                result = self.shell("run-as", PACKAGE, "cat", RESULT_FILE).strip()
+                result = self.shell("run-as", PACKAGE, "cat", RESULT_FILE, timeout=5).strip()
             except RuntimeError:  # まだ書かれていない
                 time.sleep(0.2)
                 continue

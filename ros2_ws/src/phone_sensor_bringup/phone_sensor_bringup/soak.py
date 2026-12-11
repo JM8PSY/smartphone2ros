@@ -56,13 +56,14 @@ def judge(rows: list[dict]) -> dict:
             problems.append(f"{name}: {max(gaps):.1f}秒途切れた")
 
     apps = [(r["time"] - start, r["app"]) for r in rows if r.get("app")]
-    judged = [t for t, _ in apps if t >= WARM_UP_S]
-    memory_judged = bool(judged) and judged[-1] - judged[0] >= MIN_LEAK_SPAN_S
+    memory_judged = bool(apps)
     for key in ("java_heap_mb", "native_heap_mb"):
         # 0以下は、読み損ね（始め直した直後に一度出たことがある）
-        slope = slope_per_hour([(t, a[key]) for t, a in apps if t >= WARM_UP_S and a[key] > 0])
-        if memory_judged and slope > MAX_LEAK_MB_PER_HOUR:
-            problems.append(f"{key}: 1時間に{slope:.1f}MBずつ増えている")
+        points = [(t, a[key]) for t, a in apps if t >= WARM_UP_S and a[key] > 0]
+        judged = len(points) >= 2 and points[-1][0] - points[0][0] >= MIN_LEAK_SPAN_S
+        memory_judged = memory_judged and judged
+        if judged and slope_per_hour(points) > MAX_LEAK_MB_PER_HOUR:
+            problems.append(f"{key}: 1時間に{slope_per_hour(points):.1f}MBずつ増えている")
     restarts = sum(b["uptime_s"] < a["uptime_s"] for (_, a), (_, b) in zip(apps, apps[1:]))
     if restarts:
         problems.append(f"アプリが{restarts}回、再起動した")
@@ -85,7 +86,9 @@ def print_report(report: dict) -> None:
         print(f"{name:<32}{t['messages']:>10}{t['min_hz']:>9.2f}{t['max_hz']:>9.2f}{t['max_gap_s']:>8.2f}{t['dropped'] or 0:>9}")
     for name, (first, last) in report["memory_mb"].items():
         print(f"{name}: {first:.1f} → {last:.1f}MB")
-    if not report.get("memory_judged", True):
+    if not report["memory_mb"]:
+        print("アプリのメモリが届かないので、漏れは判定していない（アプリの設定で「診断」をONにする）")
+    elif not report.get("memory_judged", True):
         hours = (WARM_UP_S + MIN_LEAK_SPAN_S) / 3600
         print(f"メモリの漏れは判定していない（{hours:.0f}時間以上測ると判定する）")
     print(f"最高温度: 電池{report['max_battery_c']}度、熱の段階{report['max_thermal_status']}")

@@ -95,7 +95,7 @@ arcore_odom ─ base_link   （ARCoreを使い、TFを出す設定にしたと�
 |---|---|---|
 | `router` | なし | Zenohルータ。`tcp/<アドレス>:7447` |
 | `domainId` | 0 | `ROS_DOMAIN_ID` と同じ値 |
-| `deviceName` | 機種名から作る | 名前空間とframe_idに使う。WindowsのPC（RoboStack）では12文字以内にする（長いトピック名でrclpyが落ちる。protocol-notes.mdの9章） |
+| `deviceName` | 機種名から作る | 名前空間とframe_idに使う。WindowsのPC（RoboStack）では12文字以内にする（長いトピック名でrclpyが落ちる。protocol-notes.mdの9章）。`namespace` を決めるなら、それを19文字以内にする |
 | `namespace` | 空 | 空なら `/phone/<deviceName>` |
 | `clockFromRouter` | true | 時刻をルータ（PC）の時計に合わせる。falseなら端末の時計 |
 | `imu`、`mag`、`pressure`、`illuminance`、`gnss`、`battery`、`diagnostics`、`ble`、`wifi` | 上の表 | `{"enabled":真偽,"rateHz":数}` |

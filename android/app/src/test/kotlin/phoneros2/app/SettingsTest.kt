@@ -25,7 +25,7 @@ class SettingsTest {
     @Test
     fun `explains what is wrong`() {
         listOf("", "192.168.1.10", "tcp/192.168.1.10", "tcp/a b:7447", "tcp/x:7447\"]}", "tcp/x:99999", "tcp/999.1.1.1:7447",
-            "tcp/10.0.0:7447").forEach {
+            "tcp/10.0.0:7447", "tcp/010.001.1.1:7447").forEach {
             assertTrue(valid.copy(router = it).problems().single().contains("ルータ"), it)
         }
         assertTrue(valid.copy(domainId = 233).problems().single().contains("domain"))
@@ -49,6 +49,8 @@ class SettingsTest {
     fun `names keys this version does not know, so a typo from a script is not silently ignored`() {
         val settings = Settings()
         assertEquals(listOf("imuRate", "camera.widht"), settings.unknownKeys("""{"imuRate": 50, "camera": {"widht": 640, "height": 480}}"""))
+        // 既定でnullの項目の中も確かめる
+        assertEquals(listOf("camera.pose.pich"), settings.unknownKeys("""{"camera": {"pose": {"yaw": 90, "pich": -90}}}"""))
         assertEquals(emptyList<String>(), settings.unknownKeys("""{"camera": {"width": 640, "calibration": {"k": []}}, "router": "tcp/1.2.3.4:7447"}"""))
     }
 

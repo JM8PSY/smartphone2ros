@@ -88,7 +88,7 @@ class RouterClockSync(
     private var slowInARow = 0
     private var pulledInARow = 0
     private var emptyInARow = 0
-    @Volatile private var answered = false // 今の往復が、一度でも答えたか
+    @Volatile private var answered = false // 往復が一度でも答えたか（開き直しても、そのまま。開き直した直後に切れても、また開き直す）
     private var nextId = 0L
     @Volatile private var closed = false
     private val worker: Thread?
@@ -115,7 +115,6 @@ class RouterClockSync(
     /** 開けたらtrue、この通信路では測れないならfalse、開けなかった（次の回に開き直す）ならnull。 */
     private fun openProbe(): Boolean? = try {
         val opened = transport.openClockProbe { id, routerNtp64 -> replies += Reply(id, routerNtp64, elapsedNanos()) }
-        answered = false
         probe = opened
         opened != null
     } catch (_: Exception) {

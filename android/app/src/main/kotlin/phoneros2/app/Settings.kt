@@ -5,6 +5,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.StructureKind
+import kotlinx.serialization.encoding.CompositeDecoder
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
@@ -88,7 +91,7 @@ data class Settings(
 
     /** [text]のうち、この版の設定にない項目（`camera.widht`の形）。[merge]は黙って無視するので、スクリプトの書き間違いを知らせるのに使う。 */
     fun unknownKeys(text: String): List<String> = try {
-        unknownKeys(json.encodeToJsonElement(serializer(), this).jsonObject, json.parseToJsonElement(text).jsonObject, "")
+        unknownKeys(serializer().descriptor, json.parseToJsonElement(text).jsonObject, "")
     } catch (_: IllegalArgumentException) { // 読めないJSONは、mergeが知らせる
         emptyList()
     }
@@ -112,14 +115,14 @@ data class Settings(
 
         fun fromJson(text: String): Settings? = Settings().merge(text)
 
-        private fun unknownKeys(known: JsonObject, given: JsonObject, prefix: String): List<String> =
+        /** 型の形（[SerialDescriptor]）と比べるので、既定でnullの項目（camera.poseなど）の中も確かめる。 */
+        private fun unknownKeys(known: SerialDescriptor, given: JsonObject, prefix: String): List<String> =
             given.flatMap { (key, value) ->
-                val mine = known[key]
-                when {
-                    mine == null -> listOf(prefix + key)
-                    mine is JsonObject && value is JsonObject -> unknownKeys(mine, value, "$prefix$key.")
-                    else -> emptyList() // 校正値などnullの項目は、中までは確かめない
-                }
+                val index = known.getElementIndex(key)
+                if (index == CompositeDecoder.UNKNOWN_NAME) return@flatMap listOf(prefix + key)
+                val element = known.getElementDescriptor(index)
+                if (element.kind == StructureKind.CLASS && value is JsonObject) unknownKeys(element, value, "$prefix$key.")
+                else emptyList()
             }
 
         private fun JsonObject.overwrittenBy(other: JsonObject): JsonObject = JsonObject(this + other.mapValues { (key, value) ->

@@ -61,6 +61,7 @@ class PhoneRuntime(service: Context, settings: Settings, private val listener: R
     private val resources = ArrayDeque<AutoCloseable>()
     private val link: RosLink
     private val notices = LinkedHashMap<String, String>() // このオブジェクトのロックで守る
+    private var closed = false // このオブジェクトのロックで守る
 
     fun topicStats(): List<TopicStats> = link.stats()
 
@@ -147,6 +148,7 @@ class PhoneRuntime(service: Context, settings: Settings, private val listener: R
     /** [about]について知らせることを置き換える。nullなら消す。 */
     @Synchronized
     private fun notice(about: String, message: String?) {
+        if (closed) return
         val previous = if (message == null) notices.remove(about) else notices.put(about, message)
         if (previous == message) return
         if (message != null) Log.w(TAG, message)
@@ -173,6 +175,7 @@ class PhoneRuntime(service: Context, settings: Settings, private val listener: R
 
     /** 接続を試している途中だと数秒かかる。メインスレッドから呼ばないこと。 */
     override fun close() {
+        synchronized(this) { closed = true } // 閉じている途中のセンサからの知らせを、止まった画面に出さない
         while (resources.isNotEmpty()) {
             // 1つ失敗しても、残り（接続やWakeLock）は必ず閉じる
             runCatching { resources.removeLast().close() }.onFailure { Log.e(TAG, "閉じられない", it) }

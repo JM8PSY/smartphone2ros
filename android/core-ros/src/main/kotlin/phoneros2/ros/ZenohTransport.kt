@@ -114,7 +114,9 @@ class ZenohTransport private constructor(private val session: Session, private v
             // 数字と点だけなら、名前ではなくIPv4のアドレス（999.1.1.1や10.0.0を、名前として通さない）
             if (host.all { it.isDigit() || it == '.' }) {
                 val parts = host.split(".")
-                if (parts.size != 4 || parts.any { it.isEmpty() || it.length > 3 || it.toInt() > 255 }) return false
+                // 0で始まる010などは、8進数と読まれて別のアドレスになりうる
+                val bad = { part: String -> part.isEmpty() || part.length > 3 || part.toInt() > 255 || (part.length > 1 && part[0] == '0') }
+                if (parts.size != 4 || parts.any(bad)) return false
             }
             return match.groupValues.last().toInt() in 1..65535
         }

@@ -179,6 +179,7 @@ class PhoneService : Service() {
         .setSmallIcon(R.drawable.ic_notification)
         .setContentTitle("送信が止まりました")
         .setContentText(reason)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(reason))
         .setContentIntent(
             PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
         .setAutoCancel(true)
