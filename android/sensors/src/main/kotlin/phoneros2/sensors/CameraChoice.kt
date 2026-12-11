@@ -29,13 +29,21 @@ fun chooseFpsRange(ranges: List<Pair<Int, Int>>, target: Double): Pair<Int, Int>
         ?: ranges.maxWith(compareBy({ it.second }, { it.first }))
 
 /**
- * JPEGの作り方がautoのとき、ハードウェアを使うか。1枚作る時間（[jpegFrameNanos]）が間に合い、
- * ハードウェアのJPEGで出せる一番近い大きさ（[jpeg]）が、YUVで出せる一番近い大きさ（[yuv]）と同じくらい頼んだ大きさに近いとき。
- * 端末によっては、ハードウェアのJPEGに小さい大きさがなく、640x480を頼んでも1920x1440になる（通信量が7倍）。
+ * JPEGの作り方がautoのとき、ハードウェアを使うか。1枚作る時間（[jpegFrameNanos]）が間に合い、次のどちらかのとき。
+ * - ハードウェアのJPEGで出せる一番近い大きさ（[jpeg]）が、YUVで出せる一番近い大きさ（[yuv]）と同じくらい頼んだ大きさに近い
+ * - ソフトウェアでは間に合わない（[SOFTWARE_JPEG_PIXELS_PER_SECOND]を超える）
+ * 端末によっては、ハードウェアのJPEGに小さい大きさがなく、640x480を頼んでも1920x1440になる（通信量が約30倍）。
  */
 fun preferHardwareJpeg(
     jpeg: Pair<Int, Int>, yuv: Pair<Int, Int>, width: Int, height: Int, jpegFrameNanos: Long, rateHz: Double,
-): Boolean = jpegFrameNanos <= 1e9 / rateHz && chooseSize(listOf(jpeg, yuv), width, height) == jpeg
+): Boolean {
+    if (jpegFrameNanos > 1e9 / rateHz) return false
+    if (yuv.first.toDouble() * yuv.second * rateHz > SOFTWARE_JPEG_PIXELS_PER_SECOND) return true
+    return chooseSize(listOf(jpeg, yuv), width, height) == jpeg
+}
+
+/** ソフトウェアでJPEGを作れる速さの目安（1秒あたりの画素）。Pixel 7aで、1280x720・30Hzが1コアほどで間に合った。 */
+const val SOFTWARE_JPEG_PIXELS_PER_SECOND = 1280.0 * 720 * 30
 
 /** 縦横比が同じもののうち、一番近い大きさ。同じ縦横比がなければ、単に近いもの。 */
 fun chooseSize(sizes: List<Pair<Int, Int>>, width: Int, height: Int): Pair<Int, Int> {

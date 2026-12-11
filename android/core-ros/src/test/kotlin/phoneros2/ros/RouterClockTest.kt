@@ -143,6 +143,25 @@ class RouterClockTest {
     }
 
     @Test
+    fun `does not keep reopening the probe when the router never stamps`() {
+        var opened = 0
+        val silent = object : FakeTransportBase() {
+            override fun openClockProbe(onRouterTime: (Long, Long) -> Unit): ClockProbe {
+                opened++
+                return object : ClockProbe {
+                    override fun send(id: Long) = Unit
+                    override fun close() = Unit
+                }
+            }
+        }
+        val sync = RouterClockSync(silent, System::nanoTime, {}, RouterClockSync.Timing(
+            probes = 2, gapMs = 0, periodMs = 10, replyTimeoutMs = 5, firstSyncMs = 20))
+        Thread.sleep(500) // 返事のない回が、何十回も続く
+        sync.close()
+        assertEquals(1, opened)
+    }
+
+    @Test
     fun `opens the probe again when it stops answering`() {
         // 2本目のセッションだけが、つなぎ直せなかったとき
         val router = FakeRouter(0, generateSequence { 1_000_000L to 1_000_000L }.iterator(), answersPerOpen = 4)

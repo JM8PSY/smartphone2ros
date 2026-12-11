@@ -39,6 +39,13 @@ class SettingsTest {
     }
 
     @Test
+    fun `names keys this version does not know, so a typo from a script is not silently ignored`() {
+        val settings = Settings()
+        assertEquals(listOf("imuRate", "camera.widht"), settings.unknownKeys("""{"imuRate": 50, "camera": {"widht": 640, "height": 480}}"""))
+        assertEquals(emptyList<String>(), settings.unknownKeys("""{"camera": {"width": 640, "calibration": {"k": []}}, "router": "tcp/1.2.3.4:7447"}"""))
+    }
+
+    @Test
     fun `partial JSON only changes what it mentions`() {
         val current = valid.copy(gnss = SensorConfig(false, 5.0))
         val merged = current.merge("""{"domainId":7,"imu":{"rateHz":100}}""")!!

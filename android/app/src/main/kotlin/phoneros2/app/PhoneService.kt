@@ -89,11 +89,13 @@ class PhoneService : Service() {
         val problems = settings.problems()
         if (problems.isNotEmpty()) {
             Log.e(TAG, "設定が正しくないので始めない: ${problems.joinToString(" / ")}")
-            mutableStatus.value = ServiceStatus(problems = problems)
+            mutableStatus.value = ServiceStatus() // 理由は、画面が設定から出す
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            notifications.notify(STOPPED_NOTIFICATION_ID, stoppedNotification("設定を直して、開始を押してください：${problems.first()}"))
             stopSelf()
             return
         }
+        generation++
         grantedAtStart = grantedPermissions()
         mutableStatus.value = ServiceStatus(running = true)
         runtime = PhoneRuntime(this, settings, listener)
@@ -172,10 +174,11 @@ class PhoneService : Service() {
             .build()
     }
 
-    private fun stoppedNotification(): Notification = NotificationCompat.Builder(this, CHANNEL)
+    private fun stoppedNotification(reason: String = "アプリを開いて、開始を押してください"): Notification =
+        NotificationCompat.Builder(this, CHANNEL)
         .setSmallIcon(R.drawable.ic_notification)
         .setContentTitle("送信が止まりました")
-        .setContentText("アプリを開いて、開始を押してください")
+        .setContentText(reason)
         .setContentIntent(
             PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
         .setAutoCancel(true)
@@ -196,12 +199,13 @@ class PhoneService : Service() {
 
         @Volatile
         private var runtime: PhoneRuntime? = null
+        @Volatile private var generation = 0
 
         /** トピックごとの送信数。画面が見えている間だけ、画面から読みに来る。 */
         fun topicStats(): List<TopicStats> = runtime?.topicStats().orEmpty()
 
         /** 動いているものの区別。始め直すと変わる（数え直すので、レートを数え始めからやり直す）。 */
-        fun runtimeKey(): Any? = runtime
+        fun runtimeKey(): Int = generation
 
         fun start(context: Context) =
             ContextCompat.startForegroundService(context, Intent(context, PhoneService::class.java))

@@ -277,6 +277,7 @@ class ArCoreSource(
         session = null
         tracking = false
         trackingNotice = "" // 開き直したら、追えているかをまた知らせる
+        env.notice("arcore-tracking", null)
         velocity.reset()
     }
 

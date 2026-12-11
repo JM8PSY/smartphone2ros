@@ -49,8 +49,9 @@ interface ClockProbe : AutoCloseable {
  * 往復が短いものほど行きと帰りの偏りの影響が小さいので、何回か送って一番短いものを使う。
  * 作るときに一度測り終えてから戻る（その後に宣言したトピックは、初めからルータの時刻で出せる）。
  * 以後は[Timing.periodMs]ごとに測り直し、そのたびに[onMeasured]を呼ぶ。測れなければ何もしない。
- * 往復を開けなかったときは、次の回に開き直す。[Timing.patience]回続けて返事がなければ、閉じて開き直す
- * （1本目のセッションだけがルータにつなぎ直し、2本目がつなぎ直せなかったとき）。
+ * 往復を開けなかったときは、次の回に開き直す。答えていた往復が[Timing.patience]回続けて答えなくなったら、閉じて開き直す
+ * （1本目のセッションだけがルータにつなぎ直し、2本目がつなぎ直せなかったとき）。一度も答えない（ルータが時刻を付けない）なら、
+ * 開き直しても同じなので、開き直さない。
  *
  * 次の回は使わない。ただし[Timing.patience]回続いたら、それが今の状態だとして使う。
  * - 一番短い往復が、最近の回の最短の2倍と[Timing.slackMs]を超える。回線が混んで、行きか帰りだけが遅れていることが多い。
@@ -87,6 +88,7 @@ class RouterClockSync(
     private var slowInARow = 0
     private var pulledInARow = 0
     private var emptyInARow = 0
+    @Volatile private var answered = false // 今の往復が、一度でも答えたか
     private var nextId = 0L
     @Volatile private var closed = false
     private val worker: Thread?
@@ -113,6 +115,7 @@ class RouterClockSync(
     /** 開けたらtrue、この通信路では測れないならfalse、開けなかった（次の回に開き直す）ならnull。 */
     private fun openProbe(): Boolean? = try {
         val opened = transport.openClockProbe { id, routerNtp64 -> replies += Reply(id, routerNtp64, elapsedNanos()) }
+        answered = false
         probe = opened
         opened != null
     } catch (_: Exception) {
@@ -138,7 +141,7 @@ class RouterClockSync(
             val probes = round(deadline)
             if (probes.isEmpty()) {
                 if (first) continue // 最初の1回は、期限まで試す
-                if (++emptyInARow >= timing.patience) reopen()
+                if (answered && ++emptyInARow >= timing.patience) reopen()
                 return // 次の回に測る
             }
             emptyInARow = 0
@@ -202,6 +205,7 @@ class RouterClockSync(
             if (left <= 0) return null
             val reply = replies.poll(left, TimeUnit.NANOSECONDS) ?: return null
             if (reply.id != id) continue // 前の印が遅れて戻ってきた
+            answered = true
             val roundTrip = reply.receivedNanos - sentNanos
             val offset = ntp64ToUnixNanos(reply.routerNtp64) - (sentNanos + roundTrip / 2)
             return Probe(ClockMeasurement(offset, roundTrip), isPhysicalStamp(reply.routerNtp64))

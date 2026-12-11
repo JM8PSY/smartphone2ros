@@ -115,10 +115,10 @@ private fun TopicList() {
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var monitor = TopicMonitor()
-            var key: Any? = null
+            var key = -1
             while (true) {
                 val current = PhoneService.runtimeKey()
-                if (current !== key) {
+                if (current != key) {
                     monitor = TopicMonitor()
                     key = current
                 }

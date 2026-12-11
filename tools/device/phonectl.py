@@ -46,8 +46,11 @@ class Device:
         self._adb = [self.path, *(["-s", serial] if serial else [])]
 
     def adb(self, *args: str, timeout: float = 120) -> str:
-        result = subprocess.run(
-            [*self._adb, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+        try:
+            result = subprocess.run(
+                [*self._adb, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(f"adb {' '.join(args)}: {timeout:.0f}秒で終わらない") from None
         if result.returncode != 0:
             raise RuntimeError(f"adb {' '.join(args)}: {result.stderr.strip() or result.stdout.strip()}")
         return result.stdout
@@ -74,7 +77,7 @@ class Device:
         """アプリが受け付けたことまで確かめる（DebugControlActivityが結果をファイルに書く）。"""
         self.shell("input", "keyevent", "KEYCODE_WAKEUP")
         self.shell("run-as", PACKAGE, "rm", "-f", RESULT_FILE)
-        out = self.shell("am", "start", "-W", "-n", f"{PACKAGE}/.DebugControlActivity", *extras)
+        out = self.shell("am", "start", "-n", f"{PACKAGE}/.DebugControlActivity", *extras)  # 受け付けたかは、下で待つ
         if "Error" in out:
             raise RuntimeError(out)
         deadline = time.monotonic() + 10

@@ -86,6 +86,13 @@ data class Settings(
 
     fun toJson(): String = json.encodeToString(serializer(), this)
 
+    /** [text]のうち、この版の設定にない項目（`camera.widht`の形）。[merge]は黙って無視するので、スクリプトの書き間違いを知らせるのに使う。 */
+    fun unknownKeys(text: String): List<String> = try {
+        unknownKeys(json.encodeToJsonElement(serializer(), this).jsonObject, json.parseToJsonElement(text).jsonObject, "")
+    } catch (_: IllegalArgumentException) { // 読めないJSONは、mergeが知らせる
+        emptyList()
+    }
+
     /** JSONに書いてある項目だけを上書きする。読めないJSONならnull。 */
     fun merge(text: String): Settings? = try {
         val current = json.encodeToJsonElement(serializer(), this).jsonObject
@@ -101,6 +108,16 @@ data class Settings(
         }
 
         fun fromJson(text: String): Settings? = Settings().merge(text)
+
+        private fun unknownKeys(known: JsonObject, given: JsonObject, prefix: String): List<String> =
+            given.flatMap { (key, value) ->
+                val mine = known[key]
+                when {
+                    mine == null -> listOf(prefix + key)
+                    mine is JsonObject && value is JsonObject -> unknownKeys(mine, value, "$prefix$key.")
+                    else -> emptyList() // 校正値などnullの項目は、中までは確かめない
+                }
+            }
 
         private fun JsonObject.overwrittenBy(other: JsonObject): JsonObject = JsonObject(this + other.mapValues { (key, value) ->
             val mine = this[key]

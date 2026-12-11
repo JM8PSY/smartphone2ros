@@ -20,8 +20,15 @@ import java.io.File
 class DebugControlActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val problems = apply()
-        File(filesDir, RESULT_FILE).writeText(if (problems.isEmpty()) "ok" else problems.joinToString("\n"))
+        val problems = try {
+            apply()
+        } catch (e: Exception) { // サービスを始められないなど。落ちずに理由を返す
+            listOf(e.toString())
+        }
+        // 書きかけを読まれないよう、別の名前で書いてから置き換える
+        val temporary = File(filesDir, "$RESULT_FILE.tmp")
+        temporary.writeText(if (problems.isEmpty()) "ok" else problems.joinToString("\n"))
+        temporary.renameTo(File(filesDir, RESULT_FILE))
         if (problems.isNotEmpty()) Log.e(TAG, "設定を受け付けない: ${problems.joinToString(" / ")}")
         startActivity(Intent(this, MainActivity::class.java)) // カメラと位置情報は、画面に出ているときに始める決まり
         finish()
@@ -31,8 +38,9 @@ class DebugControlActivity : Activity() {
         val store = SettingsStore.get(this)
         val base = if (intent.getBooleanExtra("reset", false)) Settings() else store.settings.value
         intent.getStringExtra("settings")?.let { encoded ->
-            val merged = base.merge(Base64.decode(encoded, Base64.DEFAULT).decodeToString())
-                ?: return listOf("設定のJSONを読めない（項目名か値の形が違う）")
+            val text = Base64.decode(encoded, Base64.DEFAULT).decodeToString()
+            base.unknownKeys(text).takeIf { it.isNotEmpty() }?.let { return listOf("知らない項目: ${it.joinToString()}") }
+            val merged = base.merge(text) ?: return listOf("設定のJSONを読めない（値の形が違う）")
             merged.problems().takeIf { it.isNotEmpty() }?.let { return it }
             store.update(merged)
         }

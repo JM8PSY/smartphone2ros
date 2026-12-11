@@ -49,6 +49,9 @@ class CameraChoiceTest {
         assertEquals(false, preferHardwareJpeg(jpeg = 1920 to 1440, yuv = 640 to 480, 640, 480, 16 * ms, 30.0))
         assertEquals(true, preferHardwareJpeg(jpeg = 1280 to 720, yuv = 1280 to 720, 1280, 720, 16 * ms, 30.0))
         assertEquals(false, preferHardwareJpeg(jpeg = 1280 to 720, yuv = 1280 to 720, 1280, 720, 50 * ms, 30.0))
+        // ソフトウェアで間に合わない大きさとレートなら、大きくてもハードウェアにする（1280x720・30Hzで1コアほど）
+        assertEquals(true, preferHardwareJpeg(jpeg = 1920 to 1080, yuv = 1280 to 720, 1280, 720, 16 * ms, 60.0))
+        assertEquals(true, preferHardwareJpeg(jpeg = 1920 to 1440, yuv = 1600 to 1200, 1600, 1200, 30 * ms, 30.0))
         // どちらも頼んだ大きさを出せないなら、近さが同じなのでハードウェアにする
         assertEquals(true, preferHardwareJpeg(jpeg = 1280 to 960, yuv = 1280 to 960, 1000, 750, 16 * ms, 15.0))
     }
