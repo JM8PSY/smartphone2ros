@@ -1,114 +1,132 @@
-# トピック一覧
+# Topics, frames, and settings
 
-名前空間は、既定で `/phone/<端末名>`（例 `/phone/pixel7a`）。ノード名は `phone_sensor_node`。
-`/` で始まるものは、名前空間の外に出る。frame_idには `<端末名>_` が付く（例 `pixel7a_imu_link`）。
+**English** | [日本語](topics.ja.md)
 
-## スマホが出すもの
+The default namespace is `/phone/<device name>` (e.g. `/phone/pixel7a`) and the node name is
+`phone_sensor_node`. Names beginning with `/` sit outside the namespace. Frame IDs are prefixed with the
+device name (e.g. `pixel7a_imu_link`).
 
-| トピック | 型 | 既定のレート | QoS | 既定 |
+## Published by the phone
+
+| Topic | Type | Default rate | QoS | Default |
 |---|---|---|---|---|
-| `imu/data` | sensor_msgs/Imu（姿勢付き） | 200Hz | SensorData | ON |
-| `imu/data_raw` | sensor_msgs/Imu（姿勢なし。`orientation_covariance[0]` が-1） | 200Hz | SensorData | ON |
-| `mag` | sensor_msgs/MagneticField | 50Hz | SensorData | ON |
-| `pressure` | sensor_msgs/FluidPressure | 10Hz | SensorData | ON |
-| `illuminance` | sensor_msgs/Illuminance | 5Hz | SensorData | ON |
-| `gnss/fix` | sensor_msgs/NavSatFix | 1Hz | SensorData | ON |
-| `gnss/vel` | geometry_msgs/TwistWithCovarianceStamped | 1Hz | SensorData | ON |
-| `gnss/raw` | phone_sensor_msgs/GnssRaw | 1Hz | SensorData | OFF |
-| `camera/image_raw/compressed` | sensor_msgs/CompressedImage（JPEG） | 15Hz | SensorData | ON |
-| `camera/camera_info` | sensor_msgs/CameraInfo | 画像と同じ | SensorData | ON |
-| `arcore/pose` | geometry_msgs/PoseStamped | 30Hz | SensorData | OFF |
-| `arcore/odom` | nav_msgs/Odometry | 30Hz | SensorData | OFF |
-| `arcore/depth` | sensor_msgs/Image（16UC1、ミリメートル） | 10Hz | SensorData | OFF |
-| `arcore/camera_info` | sensor_msgs/CameraInfo（深度画像の内部パラメータ） | 深度と同じ | SensorData | OFF |
-| `ble/scan` | phone_sensor_msgs/BleScan | 1Hz | 既定 | OFF |
-| `wifi/scan` | phone_sensor_msgs/WifiScan | 新しい結果が出たとき | 既定 | OFF |
-| `serial/rx` | std_msgs/UInt8MultiArray | 届いたとき | 既定 | OFF |
-| `battery` | sensor_msgs/BatteryState | 1Hz | 既定 | ON |
-| `/diagnostics` | diagnostic_msgs/DiagnosticArray | 1Hz | 既定 | ON |
-| `/tf_static` | tf2_msgs/TFMessage | 起動時 | TRANSIENT_LOCAL | ON |
-| `/tf` | tf2_msgs/TFMessage（`arcore_odom`→`base_link`） | 30Hz | 既定 | OFF |
+| `imu/data` | sensor_msgs/Imu (with orientation) | 200 Hz | SensorData | ON |
+| `imu/data_raw` | sensor_msgs/Imu (no orientation; `orientation_covariance[0]` is -1) | 200 Hz | SensorData | ON |
+| `mag` | sensor_msgs/MagneticField | 50 Hz | SensorData | ON |
+| `pressure` | sensor_msgs/FluidPressure | 10 Hz | SensorData | ON |
+| `illuminance` | sensor_msgs/Illuminance | 5 Hz | SensorData | ON |
+| `gnss/fix` | sensor_msgs/NavSatFix | 1 Hz | SensorData | ON |
+| `gnss/vel` | geometry_msgs/TwistWithCovarianceStamped | 1 Hz | SensorData | ON |
+| `gnss/raw` | phone_sensor_msgs/GnssRaw | 1 Hz | SensorData | OFF |
+| `camera/image_raw/compressed` | sensor_msgs/CompressedImage (JPEG) | 15 Hz | SensorData | ON |
+| `camera/camera_info` | sensor_msgs/CameraInfo | same as the image | SensorData | ON |
+| `arcore/pose` | geometry_msgs/PoseStamped | 30 Hz | SensorData | OFF |
+| `arcore/odom` | nav_msgs/Odometry | 30 Hz | SensorData | OFF |
+| `arcore/depth` | sensor_msgs/Image (16UC1, millimetres) | 10 Hz | SensorData | OFF |
+| `arcore/camera_info` | sensor_msgs/CameraInfo (intrinsics of the depth image) | same as the depth image | SensorData | OFF |
+| `ble/scan` | phone_sensor_msgs/BleScan | 1 Hz | default | OFF |
+| `wifi/scan` | phone_sensor_msgs/WifiScan | when new results arrive | default | OFF |
+| `serial/rx` | std_msgs/UInt8MultiArray | on arrival | default | OFF |
+| `battery` | sensor_msgs/BatteryState | 1 Hz | default | ON |
+| `/diagnostics` | diagnostic_msgs/DiagnosticArray | 1 Hz | default | ON |
+| `/tf_static` | tf2_msgs/TFMessage | at startup | TRANSIENT_LOCAL | ON |
+| `/tf` | tf2_msgs/TFMessage (`arcore_odom` → `base_link`) | 30 Hz | default | OFF |
 
-QoSの「SensorData」はBEST_EFFORTで深さ5、「既定」はRELIABLEで深さ10。SensorDataのトピックは、
-購読側もBEST_EFFORTにする（rclpyなら `qos_profile_sensor_data`）。rmw_zenohではRELIABLEで購読しても届くが、
-ほかのrmwではつながらない組み合わせなので、頼らないほうがよい。
+"SensorData" QoS means BEST_EFFORT with depth 5; "default" means RELIABLE with depth 10. Subscribe to the
+SensorData topics with BEST_EFFORT as well (`qos_profile_sensor_data` in rclpy). Under rmw_zenoh a RELIABLE
+subscription does receive them, but that combination does not connect under other RMWs, so do not rely on it.
 
-## スマホが受けるもの
+## Subscribed by the phone
 
-| トピック | 型 | 動き |
+| Topic | Type | Effect |
 |---|---|---|
-| `cmd/say` | std_msgs/String | 読み上げる。空なら止める |
-| `cmd/vibrate` | std_msgs/Int32 | その長さ（ミリ秒、最大10秒）だけ振動する。0以下なら止める |
-| `cmd/torch` | std_msgs/Bool | ライトを点ける、消す |
-| `cmd/display` | std_msgs/String | アプリの画面に大きく出す。空なら消す |
-| `serial/tx` | std_msgs/UInt8MultiArray | USBシリアルに送る（設定でONにしたとき） |
+| `cmd/say` | std_msgs/String | Speaks the text. An empty string stops speech |
+| `cmd/vibrate` | std_msgs/Int32 | Vibrates for that many milliseconds (max 10 s). Zero or less stops it |
+| `cmd/torch` | std_msgs/Bool | Turns the flashlight on or off |
+| `cmd/display` | std_msgs/String | Shows the text large on the app screen. An empty string clears it |
+| `serial/tx` | std_msgs/UInt8MultiArray | Sends bytes to USB serial (when enabled in the settings) |
 
 ```bash
-ros2 topic pub --once /phone/pixel7a/cmd/say std_msgs/msg/String "{data: 充電してください}"
+ros2 topic pub --once /phone/pixel7a/cmd/say std_msgs/msg/String "{data: Please charge me}"
 ```
 
-## 座標系（TF）
+## Coordinate frames (TF)
 
 ```
 base_link ─ imu_link ─┬─ gnss_link
                       └─ camera_link ─ camera_optical_frame
-arcore_odom ─ base_link   （ARCoreを使い、TFを出す設定にしたとき）
+arcore_odom ─ base_link   (when ARCore is enabled and TF publishing is on)
 ```
 
-- `imu_link`：Androidの端末座標。画面の右がx、上がy、手前がz。`base_link` から見た取り付け位置は、設定の `mount` で決める
-- `camera_link`：カメラの前がx、左がy、上がz（REP-103）。`camera_optical_frame` は、画像の右がx、下がy、奥がz。画像の `frame_id` はこちら
-- 画像は受光面の向きのまま送るので、端末を縦に持つと横倒しになる。向きはTFが表している
-- `imu/data` の姿勢は、東がx、北がy、上がz（北は磁北）。方位（z軸まわり）の分散 `orientation_covariance[8]` は、
-  端末が見積もった方位の精度の2乗が設定の分散より大きければ、そちらになる。PCや金属の近く、または磁気センサの校正が
-  済んでいないと（端末を8の字に動かすと校正される）、方位は磁北から大きくずれる（実機で、磁気118µTの机の上で55度。
-  端末は精度をπ/2＝±90度と出し、分散は2.467rad²になった。π/2は、端末が方位を分からないとするときの値と思われる）。
-  方位を使うときは、この分散を見る。傾き（roll、pitch）は磁気によらない
-- `arcore_odom`：ARCoreを始めた場所が原点。zは重力の逆向き、xは始めたときに背面カメラが向いていた方向（水平にしたもの）
+- `imu_link`: the Android device frame — x to the right of the screen, y up, z out of the screen toward
+  you. Its mounting pose relative to `base_link` is set by the `mount` setting.
+- `camera_link`: x forward out of the camera, y left, z up (REP-103). `camera_optical_frame` is x right in
+  the image, y down, z into the scene. Images carry the latter as their `frame_id`.
+- Images are sent in the orientation of the image sensor, so holding the phone in portrait gives a
+  sideways image. The orientation is expressed by TF, not by rotating the pixels.
+- The orientation in `imu/data` is ENU — x east, y north, z up, where north is **magnetic** north.
+  The heading variance `orientation_covariance[8]` is taken from the device's own heading accuracy
+  estimate when the square of that estimate exceeds the configured variance. Near a PC or metal, or before
+  the magnetometer has been calibrated (move the phone in a figure-eight), the heading can be far from
+  magnetic north: measured 55° off on a desk with a 118 µT field, where the device reported its accuracy as
+  π/2 (±90°), giving a variance of 2.467 rad². π/2 appears to be the value the device uses when it does not
+  know the heading at all. **Check this variance before using the heading.** Roll and pitch are unaffected
+  by magnetic disturbance.
+- `arcore_odom`: the origin is where ARCore started. z is opposite gravity, and x is the horizontal
+  projection of the direction the rear camera faced at that moment.
 
-## 単位と、分からない値
+## Units, timestamps, and unknown values
 
-- 時刻は、すべてセンサが測った時刻（`header.stamp`）。既定では、ルータ（rmw_zenohdを動かしているPC）の時計に合わせて付ける。
-  端末がネットワークにつながらず時計がずれていても（実機で3年ずれていた）、PCのノードと同じ時刻になる。
-  USBでつないだPixel 7aで、往復1〜2ミリ秒で測れた。設定の `clockFromRouter` をfalseにすると、端末の時計をそのまま使う
-- `/diagnostics` の `<端末名>: clock` に、どちらの時計か（`source`）、端末の時計がPCより進んでいる量（`phone_ahead_ms`）、
-  測ったときの往復（`round_trip_ms`）が出る。端末の時計を使う設定で、PCと0.5秒以上ずれていると警告になる。
-  ルータの時計を60秒以上測れていないときも、警告になる
-- 1台のルータに、時計の合っていないPCが何台もつながると、ルータの時計は一番進んだもの（0.5秒まで）に引っ張られる。
-  アプリは一時的に引っ張られた間の測り方を捨てるが、ずっと続くと、その進んだ時計に合わせる。
-  PCどうしはNTP（chronyなど）で時計を合わせておくこと
-- `gnss/fix` の高さは、WGS84楕円体からの高さ（海抜ではない）。共分散は、端末が出す68%の精度から計算する
-- `gnss/vel` は、東がx、北がyの対地速度。上下と回転は測っていないので、分散に大きな値（1e6）を入れてある。
-  frame_idは `gnss_link` だが、値は端末の向きによらない。robot_localizationの `twist0` は機体から見た速度として扱うので、
-  そのまま入れず、向きで回してから使う
-- `camera_info` のKがすべて0なら、校正していないという意味
-- カメラの `encoder` が `auto` なら、ハードウェアでJPEGを作る。ただし間に合わないとき、または頼んだ大きさをハードウェアで出せず、
-  ソフトウェアならもっと近い大きさを出せるとき（ソフトウェアで間に合う、1280x720・30Hz相当までの画素の速さのとき）は、
-  ソフトウェアで作る。Pixel 7aのメインとインカメラは、ハードウェアでは
-  1920x1080より小さく出せないので、1280x720や640x480はソフトウェアになる（1280x720・30HzでCPUを約1コア使う。
-  640x480を頼んで1920x1440が出ると、通信量は約30倍になる）。超広角の1280x720はハードウェアで出せる
-- ARCoreが位置を追えていない間（始めた直後、暗い、模様がない）は、`arcore/pose`、`arcore/odom`、`arcore/depth` は出ず、
-  `/diagnostics` の `<端末名>: app` が理由つきで警告になる。`camera_link` のTFも、最初に追えたときに出る。
-  ARCoreから取る画像の遅延は、Camera2より約100ms長い（実機で約230ms）
-- `battery` の、端末が教えてくれない項目はNaN
+- Every timestamp (`header.stamp`) is the time the sensor measured, and by default it is expressed on the
+  clock of the router host (the PC running `rmw_zenohd`). Even if the phone has never had network time and
+  its clock is wrong (one test device was three years off), its messages carry the same time base as nodes
+  on the PC. Measured over USB on a Pixel 7a, the round trip was 1–2 ms. Set `clockFromRouter` to false to
+  use the phone's own clock instead.
+- `/diagnostics` has a `<device>: clock` entry carrying which clock is in use (`source`), how far ahead of
+  the PC the phone's clock is (`phone_ahead_ms`), and the round trip at the time of measurement
+  (`round_trip_ms`). With the phone's own clock selected, an offset of 0.5 s or more raises a warning.
+  So does failing to measure the router clock for 60 s.
+- If several PCs with unsynchronized clocks attach to one router, the router clock is pulled toward the
+  furthest-ahead one (up to 0.5 s). The app discards measurements taken during a transient pull, but
+  settles onto the advanced clock if it persists. **Keep your PCs synchronized with NTP (chrony or similar).**
+- The altitude in `gnss/fix` is height above the WGS84 ellipsoid, not above sea level. The covariance is
+  computed from the 68% accuracy figure the device reports.
+- `gnss/vel` is ground velocity with x east and y north. Vertical and angular components are not measured,
+  so their variances are set large (1e6). The `frame_id` is `gnss_link`, but the values do not depend on
+  device orientation. `robot_localization` treats `twist0` as body-frame velocity, so rotate it into the
+  body frame before feeding it in rather than passing it straight through.
+- An all-zero K in `camera_info` means the device has not been calibrated.
+- With the camera `encoder` set to `auto`, JPEG is produced in hardware. It falls back to software when
+  hardware cannot keep up, or when the requested size is unavailable in hardware while software can get
+  closer to it (and software can keep up — roughly up to the pixel rate of 1280x720 at 30 Hz). The Pixel
+  7a's main and front cameras cannot emit anything smaller than 1920x1080 in hardware, so 1280x720 and
+  640x480 go through software (1280x720 at 30 Hz costs about one CPU core). Asking for 640x480 and getting
+  1920x1440 multiplies traffic by about 30. The ultra-wide camera can do 1280x720 in hardware.
+- While ARCore is not tracking (just after start, in the dark, or with no texture), `arcore/pose`,
+  `arcore/odom`, and `arcore/depth` are not published, and `<device>: app` in `/diagnostics` warns with the
+  reason. The `camera_link` TF appears only once tracking has been established. Images taken through ARCore
+  lag Camera2 by about 100 ms more (about 230 ms measured on hardware).
+- Fields in `battery` that the device does not report are NaN.
 
-## 設定の項目（QRコードやadbで渡すJSON）
+## Settings (the JSON passed by QR code or adb)
 
-書いた項目だけが変わる（`phonectl.py start --reset` だけは、既定値から始める）。例：`{"router":"tcp/192.168.1.10:7447","imu":{"rateHz":100},"gnss":{"enabled":false}}`
+Only the keys present are changed (`phonectl.py start --reset` is the one exception: it starts from the
+defaults). Example: `{"router":"tcp/192.168.1.10:7447","imu":{"rateHz":100},"gnss":{"enabled":false}}`
 
-| 項目 | 既定 | 説明 |
+| Key | Default | Meaning |
 |---|---|---|
-| `router` | なし | Zenohルータ。`tcp/<アドレス>:7447` |
-| `domainId` | 0 | `ROS_DOMAIN_ID` と同じ値 |
-| `deviceName` | 機種名から作る | 名前空間とframe_idに使う。WindowsのPC（RoboStack）では12文字以内にする（長いトピック名でrclpyが落ちる。protocol-notes.mdの9章）。`namespace` を決めるなら、それを19文字以内にする |
-| `namespace` | 空 | 空なら `/phone/<deviceName>` |
-| `clockFromRouter` | true | 時刻をルータ（PC）の時計に合わせる。falseなら端末の時計 |
-| `imu`、`mag`、`pressure`、`illuminance`、`gnss`、`battery`、`diagnostics`、`ble`、`wifi` | 上の表 | `{"enabled":真偽,"rateHz":数}` |
-| `imuVariance` | | `orientation`（rad²）、`angularVelocity`、`linearAcceleration` の分散 |
-| `gnssRaw` | false | `gnss/raw` を出す |
-| `camera` | | `enabled`、`rateHz`、`lens`（`ultra_wide`、`main`、`front`）、`width`、`height`、`jpegQuality`、`encoder`（`auto`、`hardware`、`software`）、`calibration`、`pose` |
-| `camera.calibration` | null | `make_qr --calibration` が作る校正値 |
-| `camera.pose` | null | `imu_link` から見た `camera_link`。`x`、`y`、`z`（m）と `roll`、`pitch`、`yaw`（度） |
-| `arcore` | | `enabled`、`depthRateHz`（0なら出さない）、`publishTf` |
-| `commands` | true | `cmd/` を受け付ける |
-| `serial` | | `enabled`、`baudRate` |
-| `mount` | 原点 | `base_link` から見た `imu_link`。項目は `camera.pose` と同じ |
+| `router` | none | The zenoh router, as `tcp/<address>:7447` |
+| `domainId` | 0 | Same value as `ROS_DOMAIN_ID` |
+| `deviceName` | derived from the model | Used in the namespace and frame IDs. On a Windows PC (RoboStack) keep it to 12 characters or fewer, because long topic names crash rclpy there (section 9 of `protocol-notes.md`). If you set `namespace` explicitly, keep that to 19 characters or fewer |
+| `namespace` | empty | Empty means `/phone/<deviceName>` |
+| `clockFromRouter` | true | Express timestamps on the router (PC) clock. False uses the phone's clock |
+| `imu`, `mag`, `pressure`, `illuminance`, `gnss`, `battery`, `diagnostics`, `ble`, `wifi` | see the table above | `{"enabled": bool, "rateHz": number}` |
+| `imuVariance` | | Variances for `orientation` (rad²), `angularVelocity`, and `linearAcceleration` |
+| `gnssRaw` | false | Publish `gnss/raw` |
+| `camera` | | `enabled`, `rateHz`, `lens` (`ultra_wide`, `main`, `front`), `width`, `height`, `jpegQuality`, `encoder` (`auto`, `hardware`, `software`), `calibration`, `pose` |
+| `camera.calibration` | null | The calibration produced by `make_qr --calibration` |
+| `camera.pose` | null | `camera_link` as seen from `imu_link`: `x`, `y`, `z` (m) and `roll`, `pitch`, `yaw` (degrees) |
+| `arcore` | | `enabled`, `depthRateHz` (0 publishes nothing), `publishTf` |
+| `commands` | true | Accept the `cmd/` topics. See [Security](../README.md#security) |
+| `serial` | | `enabled`, `baudRate` |
+| `mount` | identity | `imu_link` as seen from `base_link`. Same fields as `camera.pose` |

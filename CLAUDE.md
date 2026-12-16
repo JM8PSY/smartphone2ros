@@ -15,6 +15,10 @@ Androidスマホ（Pixel 7a）を汎用のROS 2センサノードにするプロ
 4. 実機（Pixel 7a）やPCのROS 2で確認が要る作業は、自動で確認できる範囲（`adb`、`ros2 topic hz/echo`、スクリプト）まで自動化する。人の目が要る作業（rvizで見る、端末を動かす等）は `docs/checklists/phaseN.md` に手順を書き、そこで止めて報告する。
 5. 1タスクごとにコミットする。メッセージは日本語で可。
 6. 権限（カメラ、位置情報、BLE、通知）は実行時に要求し、拒否されてもアプリが落ちないようにする。
+7. 公開用のドキュメントは英語と日本語が対になっている（`README.md`と`README.ja.md`、`docs/topics.md`と
+   `docs/topics.ja.md`）。**片方だけ直さない。** 日本語を先に直してから英語に反映する。
+   開発用のドキュメント（`docs/PLAN.md`、`docs/protocol-notes.md`、`docs/checklists/`）は日本語のみでよい。
+8. 配布するAPKは、`docs/releasing.md` のとおりタグをpushして作る。デバッグ用の鍵で署名したAPKを配らない。
 
 ## 環境の前提
 - 開発PC：Ubuntu 24.04、ROS 2 Jazzy、`ros-jazzy-rmw-zenoh-cpp`、Android SDK/Studio、adb

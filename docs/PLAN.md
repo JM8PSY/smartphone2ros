@@ -16,7 +16,7 @@ phone-ros2-sensor/
 ├── docs/
 │   ├── PLAN.md               ← この文書
 │   ├── protocol-notes.md     ← Phase 0で作る。rmw_zenohの通信仕様を実測でまとめたもの
-│   ├── topics.md             ← トピックの一覧（下の表を正とする）
+│   ├── topics.ja.md          ← トピックの一覧（下の表を正とする）。topics.mdは英訳
 │   └── checklists/           ← 人の確認が要る手順
 ├── android/                  ← Gradleマルチモジュール
 │   ├── core-cdr/             ← 純Kotlin（JVM）。CDRエンコーダとメッセージ定義

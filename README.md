@@ -1,32 +1,61 @@
 # phone-ros2-sensor
 
-Androidスマホを、ROS 2のセンサノードにするアプリです。PCから見ると普通のROS 2ノードに見えるので、
-`ros2 topic echo`、`rviz2`、`robot_localization`、VIOやSLAMのパッケージに、そのままつなげます。
+**English** | [日本語](README.ja.md)
 
-- IMU（200Hz）、磁気、気圧、照度、GNSS、カメラ（JPEGとcamera_info）、電池、TFを送ります
-- 必要なら、ARCoreの自己位置と深度、BLEとWi-Fiのスキャン、GNSSの生データ、USBシリアルの中継も使えます
-- PCから、読み上げ、振動、ライト、文字の表示を頼めます
-- 画面を消しても動き続け、ネットワークが切り替わっても自動でつなぎ直します
+Turn an Android phone into a ROS 2 sensor node. From your PC it looks like an ordinary ROS 2 node, so
+`ros2 topic echo`, `rviz2`, `robot_localization`, and VIO/SLAM packages work with it directly.
 
-スマホに rcl や DDS は載せず、PC側に変換用のノードも置きません。アプリが
-[rmw_zenoh](https://github.com/ros2/rmw_zenoh) の通信仕様を直接話します（[実測した仕様](docs/protocol-notes.md)）。
+- Publishes IMU (200 Hz), magnetometer, barometer, illuminance, GNSS, camera (JPEG + `camera_info`), battery, and TF
+- Optionally: ARCore pose and depth, BLE and Wi-Fi scans, raw GNSS measurements, and a USB serial relay
+- Accepts commands from ROS 2: text-to-speech, vibration, torch, on-screen text
+- Keeps running with the screen off, and reconnects by itself when the network changes
 
-トピック、TF、設定項目の一覧は [docs/topics.md](docs/topics.md) にあります。
+**No rcl or DDS on the phone, and no translating node on the PC.** The app speaks the
+[rmw_zenoh](https://github.com/ros2/rmw_zenoh) wire protocol directly
+(see the [protocol notes measured from a real node](docs/protocol-notes.md)).
 
-## 必要なもの
+Topics, TF frames, and every config key are listed in [docs/topics.md](docs/topics.md).
 
-- スマホ：Android 13以降（Pixel 7a向けに作っています）
-- PC：ROS 2 Jazzyと `rmw_zenoh_cpp`。Ubuntu 24.04か、[RoboStack](https://robostack.github.io/)を使ったWindows
-- アプリのビルド：JDK 17とAndroid SDK（platform 36）
+## Requirements
 
-## 使い方
+- Phone: Android 13 or later, arm64 (developed against a Pixel 7a — see [Supported devices](#supported-devices))
+- PC: ROS 2 Jazzy with `rmw_zenoh_cpp`. Ubuntu 24.04, or Windows via [RoboStack](https://robostack.github.io/)
+- To build the app: JDK 17 and the Android SDK (platform 36)
 
-### 1. PC側を用意する
+## How this compares
+
+There are several ways to get phone sensors into ROS 2. They differ in **where the software lives**.
+
+| | On the phone | Needed on the PC | ROS |
+|---|---|---|---|
+| **This project** | Pure Kotlin, speaks the rmw_zenoh wire protocol | A zenoh router (ships with `rmw_zenoh_cpp`) | 2 (Jazzy) |
+| [sensors_for_ros](https://github.com/sloretz/sensors_for_ros) | Native app with rcl/DDS cross-compiled onto the device | — | 2 (Humble) |
+| [jros2 Cellphone Sensor Bridge](https://discourse.openrobotics.org/t/jros2-cellphone-sensor-bridge-native-ros-2-nodes-on-android/54804) | Fast DDS via the jros2-android stack | — | 2 |
+| [asr-android-runtime](https://github.com/ShreyasDamase/asr-android-runtime) | Cyclone DDS | — | 2 |
+| [androsid](https://github.com/JuliusSchneiders/androsid) | A ROS 2 container under Termux plus a Kotlin app | — | 2 |
+| [ros2-mobile-sensor-bridge](https://github.com/VedantC2307/ros2-mobile-sensor-bridge), [phone_sensors_bridge](https://index.ros.org/r/phone_sensors_bridge/) | Browser only, no app to install | A translating node | 2 |
+
+What this approach buys you is that **nothing native has to be built for the device**: no NDK toolchain,
+no cross-compiled DDS, no Termux — the app builds from Kotlin alone. And because there is no translating
+node on the PC, the phone shows up in `ros2 node list` as a normal node, with ROS 2 namespaces, QoS, and TF
+behaving the way they should.
+
+What it costs you is that **the PC side must be `rmw_zenoh_cpp`**. ROS 2 still defaults to Fast DDS, so if
+you are adding a phone to a working DDS system, [sensors_for_ros](https://github.com/sloretz/sensors_for_ros)
+or jros2 will fit better. This project also depends on an **observed** wire format rather than a public API,
+which can break silently — see [Depending on an observed wire protocol](#depending-on-an-observed-wire-protocol).
+
+From the ROS 1 era there are also [uma-ros-android](https://github.com/gruizmudarra/uma-ros-android)
+and [HHU_ROS_Sensor](https://github.com/YuchenWu61/HHU_ROS_Sensor).
+
+## Getting started
+
+### 1. Set up the PC
 
 ```bash
 sudo apt install ros-jazzy-rmw-zenoh-cpp
-export RMW_IMPLEMENTATION=rmw_zenoh_cpp        # 使うすべての端末で設定する
-ros2 daemon stop                               # 別のRMWで起動済みのデーモンが残っていると、ノードが見えない
+export RMW_IMPLEMENTATION=rmw_zenoh_cpp        # set this in every shell that talks to the phone
+ros2 daemon stop                               # a daemon started under another RMW hides the node
 
 cd ros2_ws
 rosdep install --from-paths src --ignore-src -y
@@ -35,33 +64,45 @@ colcon build --symlink-install && source install/setup.bash
 ros2 launch phone_sensor_bringup router.launch.py
 ```
 
-Windowsでは、代わりに [tools/ros-env](tools/ros-env/pixi.toml) のpixi環境を使います（[手順](#windowsで使う)）。
+On Windows, use the pixi environment in [tools/ros-env](tools/ros-env/pixi.toml) instead
+(see [Running on Windows](#running-on-windows)).
 
-> Zenohルータには、認証も暗号化もありません。信頼できるネットワークか、Tailscaleなどの中で使ってください。
-> `listen:=tcp/<Tailscaleのアドレス>:7447` を付けると、LANからは受けず、Tailscaleの中とこのPCからだけ受けます。
+> [!WARNING]
+> The zenoh router has no authentication and no encryption by default.
+> Read [Security](#security) before you start it.
 
-### 2. アプリを入れる
+### 2. Install the app
 
-スマホの開発者向けオプションで「USBデバッグ」をONにし、USBでつないで許可してから：
+Download `phone-ros2-sensor-<version>.apk` from [Releases](../../releases).
+
+```bash
+adb install -r phone-ros2-sensor-0.1.0.apk
+sha256sum -c SHA256SUMS.txt        # verify what you downloaded
+```
+
+To build it yourself, enable "USB debugging" in the phone's developer options, connect it over USB,
+accept the prompt, then:
 
 ```bash
 cd android
 ./gradlew :app:installRelease
 ```
 
-開発や自動試験に使う `installDebug` には、adbから設定を渡して動かす入口が入っています。
+`installDebug` additionally exposes an entry point for driving the app from `adb`, used by the automated
+tests. See [docs/releasing.md](docs/releasing.md) for how the distributed APKs are built and signed.
 
-### 3. つなぐ
+### 3. Connect
 
-PCで設定のQRコードを表示し、アプリの「QRコードで設定を読み込む」で写して、「開始」を押します。
+Show the configuration QR code on the PC, scan it from the app with "Load settings from QR code",
+then press Start.
 
 ```bash
 ros2 run phone_sensor_bringup make_qr --set deviceName=pixel7a
 ```
 
-手で入れるなら、「PCのルータ」に `tcp/<PCのアドレス>:7447` を入れます。
+To type it in by hand, put `tcp/<PC address>:7447` into the router field.
 
-### 4. 見る
+### 4. Look at the data
 
 ```bash
 ros2 node list                                           # /phone/pixel7a/phone_sensor_node
@@ -69,63 +110,151 @@ ros2 topic echo /phone/pixel7a/imu/data --qos-profile sensor_data
 ros2 launch phone_sensor_bringup phones.launch.py devices:=pixel7a router:=false   # rviz2
 ```
 
-複数台を使うときは、アプリの端末名を変えて、`devices:=pixel7a,pixel8` のように並べます。
+For several phones, give each a different device name and list them: `devices:=pixel7a,pixel8`.
 
-## よくあること
+## Supported devices
 
-| 症状 | 見るところ |
+**Only one model has actually been tested: a Pixel 7a running Android 13.** On 2026-12-12 it passed every
+check in `tools/device/acceptance.py` plus a 24-hour soak test.
+
+The hard requirements are Android 13 or later (`minSdk 33`, because `zenoh-kotlin-android` uses
+`java.lang.ref.Cleaner`, added in API 33) and arm64.
+
+**Every other device is best effort.** It should work, but Android varies a lot between models, and these
+are the places where it diverges:
+
+| Where devices differ | What you see |
 |---|---|
-| 「ルータにつながりません」 | PCとスマホが同じネットワークにいるか。PCのファイアウォールがTCP 7447を通すか。ルータが動いているか |
-| アプリは「接続済み」なのに、PCでノードが見えない | その端末で `RMW_IMPLEMENTATION=rmw_zenoh_cpp` を設定したか。`ros2 daemon stop` をしたか。`ROS_DOMAIN_ID` とアプリのdomain IDが同じか |
-| LANを使えない | デバッグビルドを入れ、USBでつないで `python3 tools/device/phonectl.py start --usb`。adb経由でルータにつながる |
-| 長く動かすと止まる | アプリの画面から「電池の最適化の設定」を開き、対象から外す |
-| `camera_info` のKが0 | 端末に校正値がない。[校正の手順](docs/checklists/phase3.md#カメラの校正) で作って読み込ませる |
-| Wi-Fiスキャンが遅い | Androidの制限（2分に4回）。開発者向けオプションの「Wi-Fiスキャン スロットリング」を切る |
+| Sensor timestamp base | `header.stamp` is offset. Check `clock` in `/diagnostics` |
+| Camera HAL | The minimum hardware-JPEG size differs, so you get larger frames than you asked for and more traffic |
+| Vendor power management | The foreground service is killed even when exempted from Doze. Commonly reported on Samsung, Xiaomi, and OPPO |
+| Wi-Fi scan throttling | Scans do not arrive at the requested rate |
+| Magnetometer calibration | Heading is far off (even on the Pixel 7a it was 55° out in a magnetically noisy spot) |
 
-## 測る
+The policy for this repository:
+
+- **Device-specific bug reports are welcome.** But fixes **cannot be promised** for devices that cannot
+  be reproduced here.
+- Pull requests that close device-specific gaps are welcome. Say which device and Android version you tested.
+- Reports that it *worked* are welcome too — they get added to this section.
+
+Please include the following in a report:
 
 ```bash
-# レート、途切れ、遅延。時刻はPCの時計に合わせてあるので、遅延はそのまま測れる
-# （設定で端末の時計を使うようにしたときは、--adb <端末番号> を付けると、時計の差を測って補正する）
+adb shell getprop ro.product.model; adb shell getprop ro.build.version.release
+adb logcat -s PhoneRos2
+adb shell dumpsys sensorservice | head -50
+ros2 topic echo /diagnostics --once        # on the PC
+```
+
+## Security
+
+> [!WARNING]
+> **The zenoh router has no authentication and no encryption by default. Do not expose TCP 7447 to the
+> internet.** Anyone who can reach it can subscribe to every topic and send commands to the phone.
+
+What this app publishes **includes personal data**: camera images, your GNSS position, and scans of
+nearby Wi-Fi access points and BLE devices. Anyone attached to the router can read all of it.
+
+- **Run it only on a network you trust, or inside a VPN such as [Tailscale](https://tailscale.com/).**
+  Passing `listen:=tcp/<tailscale address>:7447` makes the router refuse the LAN and accept only
+  connections from inside the tailnet and from the local machine.
+- The `cmd/` topics (speech, vibration, torch, on-screen text) mean anyone who can reach the router can
+  actuate the phone. Turn them off with `{"commands": false}` if you do not need them.
+- Likewise, turn off sensors you do not need: `{"camera": {"enabled": false}}`, and the same for `gnss`,
+  `wifi`, and `ble`. (Some are off by default already — see [docs/topics.md](docs/topics.md).)
+- The QR code carries only the router address and settings. It contains no secrets.
+- Permissions (camera, location, BLE, notifications) are requested at runtime, and denying them does not
+  crash the app. The corresponding topics simply do not appear, and `/diagnostics` says why.
+
+Zenoh itself can do mTLS and authentication through its
+[configuration](https://github.com/eclipse-zenoh/zenoh/blob/main/DEFAULT_CONFIG.json5),
+but that has not been tried in this repository yet.
+
+## Depending on an observed wire protocol
+
+This app does not build on a public ROS 2 API. It builds on the wire protocol **measured from a real
+rmw_zenoh node on a PC** — key expressions, liveliness tokens, attachments, and CDR. If upstream changes
+any of that, this app can break silently.
+
+So the repository carries the means to notice:
+
+- [docs/protocol-notes.md](docs/protocol-notes.md) — the measured specification and the evidence for it
+- `tools/sniff` — captures traffic from real ROS 2 nodes and turns it into golden payloads
+- `tools/interop` — checks the Kotlin implementation against real ROS 2 on a PC (run on every CI build)
+
+Breakage will be *detected*, but it cannot be *prevented*. Verified against ROS 2 Jazzy and the zenoh
+version recorded in `docs/protocol-notes.md`.
+
+Anyone joining a ROS 2 graph without rcl hits this same wall
+([rmw_zenoh#580](https://github.com/ros2/rmw_zenoh/issues/580)).
+[hiroz](https://github.com/0x53A/hiroz) does the equivalent in Rust.
+
+## Troubleshooting
+
+| Symptom | Where to look |
+|---|---|
+| "Cannot connect to the router" | Are the PC and phone on the same network? Does the PC firewall allow TCP 7447? Is the router running? |
+| App says connected, but the node is invisible on the PC | Did you set `RMW_IMPLEMENTATION=rmw_zenoh_cpp` in that shell? Did you run `ros2 daemon stop`? Do `ROS_DOMAIN_ID` and the app's domain ID match? |
+| No usable LAN | Install the debug build, connect over USB, and run `python3 tools/device/phonectl.py start --usb`. It reaches the router through adb |
+| Stops after running for a while | From the app, open the battery optimization settings and exempt it |
+| `camera_info` has an all-zero K | The device has no calibration. Produce one with the [calibration steps](docs/checklists/phase3.md) and load it |
+| Wi-Fi scans are slow | An Android limit (4 scans per 2 minutes). Turn off "Wi-Fi scan throttling" in developer options |
+
+## Measuring
+
+```bash
+# Rate, dropouts, and latency. Timestamps follow the PC clock, so latency is directly measurable.
+# (If you configured the phone to use its own clock, add --adb <serial> to measure and correct the offset.)
 ros2 run phone_sensor_bringup measure -n /phone/pixel7a -d 300 --expect "imu/data=200±5%"
 
-# 24時間の連続稼働試験
+# 24-hour soak test
 ros2 run phone_sensor_bringup soak -n /phone/pixel7a --hours 24 --out soak.jsonl
 ```
 
-## Windowsで使う
+## Running on Windows
 
-[pixi](https://pixi.sh/)とVisual Studio 2022（C++によるデスクトップ開発）を入れ、リポジトリの直下で実行します。
+Install [pixi](https://pixi.sh/) and Visual Studio 2022 (Desktop development with C++), then run from
+the repository root:
 
 ```bat
 pixi run --manifest-path tools/ros-env/pixi.toml tools\ros-env\colcon.bat
 pixi run --manifest-path tools/ros-env/pixi.toml tools\ros-env\ws.bat ros2 launch phone_sensor_bringup router.launch.py
 ```
 
-Windowsだけの制限は、[docs/protocol-notes.md](docs/protocol-notes.md) の9章にあります。
+Windows-only limitations are in section 9 of [docs/protocol-notes.md](docs/protocol-notes.md).
 
-## 開発する
+## Development
 
 ```
-android/core-cdr    メッセージとCDRのシリアライズ（純Kotlin）
-android/core-ros    rmw_zenohの通信仕様、再接続（純Kotlin）
-android/sensors     センサの取得
-android/app         画面、設定、ForegroundService
-ros2_ws             PC側のパッケージと独自メッセージ
-tools/sniff         本物のROS 2ノードの通信をキャプチャして、goldenを作る
-tools/interop       Kotlinの実装を、PC上で本物のROS 2とつないで照合する
-tools/device        adbでアプリを動かす
+android/core-cdr    Messages and CDR serialization (pure Kotlin)
+android/core-ros    The rmw_zenoh wire protocol and reconnection (pure Kotlin)
+android/sensors     Sensor acquisition
+android/app         UI, settings, foreground service
+ros2_ws             PC-side packages and custom messages
+tools/sniff         Captures real ROS 2 traffic and builds golden payloads
+tools/interop       Checks the Kotlin implementation against real ROS 2 on a PC
+tools/device        Drives the app over adb
 ```
 
 ```bash
 (cd android && ./gradlew :core-cdr:test :core-ros:test :sensors:testDebugUnitTest :app:testDebugUnitTest)
-python3 -m pytest                 # tools/ と ros2_ws。ROS 2の環境で、ビルドしたros2_wsを読み込んでから
-python3 -m pytest tools/interop   # JAVA_HOMEが要る
+python3 -m pytest                 # tools/ and ros2_ws. Source a ROS 2 env and the built ros2_ws first
+python3 -m pytest tools/interop   # needs JAVA_HOME
 ```
 
-メッセージの型を足すときは、必ず `tools/sniff` で本物のノードからgoldenを取ってください。
-通信仕様の細部を記憶で書かない、というのがこのプロジェクトの決まりです（[CLAUDE.md](CLAUDE.md)）。
+When adding a message type, always capture a golden payload from a real node with `tools/sniff`.
+The rule in this project is that protocol details are never written from memory ([CLAUDE.md](CLAUDE.md)).
 
-## ライセンス
+The English and Japanese documents are pairs (`README.md` / `README.ja.md`,
+`docs/topics.md` / `docs/topics.ja.md`). Please do not update only one side.
+The Japanese files are the ones maintained first; if the two ever disagree on an exact figure, trust
+the Japanese and please file an issue.
+
+Internal development documents (`docs/PLAN.md`, `docs/protocol-notes.md`, `docs/checklists/`) are in
+Japanese only. `docs/protocol-notes.md` is mostly tables, captured byte strings, and key expressions,
+so it is usable without reading Japanese.
+
+## License
 
 [Apache License 2.0](LICENSE)
