@@ -1,0 +1,14 @@
+# リポジトリの中は常にLF。Windowsで作業しても、改行だけの差分が出ないようにする
+* text=auto eol=lf
+
+# Windowsのバッチは、いまCRLFで入っていてそれで動いているので、変換しない
+*.bat -text
+*.cmd -text
+
+gradlew text eol=lf
+
+*.jar  binary
+*.apk  binary
+*.jks  binary
+*.png  binary
+*.jpg  binary
