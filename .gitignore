@@ -15,3 +15,6 @@ local.properties
 ros2_ws/build/
 ros2_ws/install/
 ros2_ws/log/
+
+# エディタ（PCごとの絶対パスが入るため）
+.vscode/
