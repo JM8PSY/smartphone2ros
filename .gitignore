@@ -18,3 +18,8 @@ ros2_ws/log/
 
 # エディタ（PCごとの絶対パスが入るため）
 .vscode/
+
+# 署名の鍵（docs/releasing.md）
+*.jks
+*.keystore
+*.jks.base64
