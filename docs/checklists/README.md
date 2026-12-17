@@ -37,8 +37,10 @@ Windowsでは `ros2` に `--no-daemon` を付け、デーモンが動いてい�
 python3 tools/device/acceptance.py --serial <端末番号>
 ```
 
-アプリの設定のうち、端末名、`clockFromRouter`、カメラのレートを書き換える。2026-12-12にPixel 7a（Android 13）で、すべて合格した
-（`autostart` は、そのあとに足した確認なので、まだ実機で通していない）。
+アプリの設定のうち、端末名、`clockFromRouter`、カメラのレートを書き換える。2026-12-12にPixel 7a（Android 13）で、すべて合格した。
+`autostart` は、そのあとに足した確認で、実機ではまだ通していない（2026-12-17に、アプリの更新（`MY_PACKAGE_REPLACED`）で
+画面を消したまま自動で始まること、そのときカメラが`CAMERA_DISABLED`、GNSSの登録が`(inactive)`になること、
+アプリを開くと両方が動き出すことは、Pixel 7a（Android 13）で確かめた。再起動そのものはまだ）。
 
 最後の `autostart` は、**端末を再起動する**。画面ロックにPINなどを設定していると、解除するまでアプリが始まらないので、
 不合格になる。再起動を避けるなら、`autostart` 以外を並べて指定する。

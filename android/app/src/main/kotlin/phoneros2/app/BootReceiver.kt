@@ -16,7 +16,7 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action !in ACTIONS) return // システムしか送れない放送だが、念のため
         if (!SettingsStore.get(context).settings.value.autoStart) return
         Log.i(TAG, "${intent.action}：自動で始める")
-        PhoneService.start(context)
+        PhoneService.start(context, inBackground = true)
     }
 
     private companion object {

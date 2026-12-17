@@ -30,10 +30,8 @@ class PhoneService : Service() {
     private var stopping = false
     private var restartAfterStop = false
     private var grantedAtStart = emptySet<String>()
-    /** 今、通知で宣言できている種類。 */
-    private var activeTypes = 0
-    /** センサを始めたときに使えた種類。あとで増えたら（アプリが開かれたら）、カメラとGNSSを開き直す。 */
-    private var typesAtStart = 0
+    /** 画面に出ていないときに始めた（端末の起動時、アプリの更新後、落ちた後の自動の再開）。 */
+    private var startedInBackground = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -50,18 +48,21 @@ class PhoneService : Service() {
         }
         if (intent?.action == ACTION_REFRESH) {
             if (runtime != null) {
-                restartIfUsableThingsChanged(enterForeground())
+                enterForeground()
+                restartIfUsableThingsChanged()
             } else if (!stopping) {
                 stopSelf()
             }
             return START_STICKY
         }
-        if (enterForeground() == 0) {
+        if (!enterForeground()) {
             notifications.notify(STOPPED_NOTIFICATION_ID, stoppedNotification())
             stopSelf()
             return START_NOT_STICKY
         }
         notifications.cancel(STOPPED_NOTIFICATION_ID)
+        // intentがnullなのは、落ちた後にAndroidが再開したとき
+        startedInBackground = intent == null || intent.getBooleanExtra(EXTRA_IN_BACKGROUND, false)
         if (stopping) restartAfterStop = true else startRuntime()
         return START_STICKY
     }
@@ -69,23 +70,21 @@ class PhoneService : Service() {
     /**
      * アプリが落ちて自動で再起動したときや、端末の起動時に始めたときは、画面に出ていないので、カメラと位置情報の
      * 使用を断られる。Android 15は、端末の起動時にcameraの種類で始めること自体を禁じている
-     * （[BootReceiver]）。使える種類まで落として始め、始められた種類を返す。どうしても始められなければ0を返す
+     * （[BootReceiver]）。使える種類まで落として始め、始められなければfalseを返す
      * （電池の最適化の対象で、自動では始められないときなど）。
      */
-    private fun enterForeground(): Int {
+    private fun enterForeground(): Boolean {
         for (types in candidateTypes()) {
             try {
                 ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(mutableStatus.value.link), types)
-                activeTypes = types
-                return types
+                return true
             } catch (e: SecurityException) {
                 Log.w(TAG, "この種類では始められない（$types）: ${e.message}")
             } catch (e: ForegroundServiceStartNotAllowedException) {
                 Log.w(TAG, "この種類では始められない（$types）: ${e.message}")
             }
         }
-        activeTypes = 0
-        return 0
+        return false
     }
 
     /** 使いたい種類と、断られたときに落としていく順。カメラは、端末の起動時には使えない。 */
@@ -113,7 +112,6 @@ class PhoneService : Service() {
         }
         generation++
         grantedAtStart = grantedPermissions()
-        typesAtStart = activeTypes
         mutableStatus.value = ServiceStatus(running = true)
         runtime = PhoneRuntime(this, settings, listener)
     }
@@ -122,13 +120,17 @@ class PhoneService : Service() {
     private fun grantedPermissions(): Set<String> = SENSOR_PERMISSIONS.filter(::isGranted).toSet()
 
     /**
-     * 権限か、使える種類（カメラ、位置情報）が増えていれば、センサを開き直す。
-     * 権限の要るセンサは、始めたときに断られると、そのままになる。
+     * アプリが開かれた（画面に出た）ときに、センサを開き直す必要があれば開き直す。
+     *
+     * - 画面に出ていないときに始めた分：Androidが、カメラと位置情報を使わせない。位置情報は、登録まではできても
+     *   止められたままになるので、断られたかどうかでは分からない。開かれたら、必ず開き直す
+     * - 権限が変わったとき：権限の要るセンサは、始めたときに断られると、そのままになる
      */
-    private fun restartIfUsableThingsChanged(types: Int) {
+    private fun restartIfUsableThingsChanged() {
         if (runtime == null || stopping) return
-        if (grantedPermissions() == grantedAtStart && (types == 0 || types == typesAtStart)) return
-        Log.i(TAG, "使えるものが変わったので、始め直す")
+        if (!startedInBackground && grantedPermissions() == grantedAtStart) return
+        Log.i(TAG, "アプリが開かれたか、権限が変わったので、センサを開き直す")
+        startedInBackground = false
         shutDown()
         restartAfterStop = true
     }
@@ -212,6 +214,7 @@ class PhoneService : Service() {
         private const val STOPPED_NOTIFICATION_ID = 2
         private const val ACTION_STOP = "phoneros2.app.STOP"
         private const val ACTION_REFRESH = "phoneros2.app.REFRESH"
+        private const val EXTRA_IN_BACKGROUND = "phoneros2.app.IN_BACKGROUND"
         private val SENSOR_PERMISSIONS = listOf(
             Manifest.permission.CAMERA, Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_SCAN)
@@ -229,8 +232,9 @@ class PhoneService : Service() {
         /** 動いているものの区別。始め直すと変わる（数え直すので、レートを数え始めからやり直す）。 */
         fun runtimeKey(): Int = generation
 
-        fun start(context: Context) =
-            ContextCompat.startForegroundService(context, Intent(context, PhoneService::class.java))
+        /** [inBackground]は、画面に出ていないとき（端末の起動時やアプリの更新後）に始めるとき。 */
+        fun start(context: Context, inBackground: Boolean = false) = ContextCompat.startForegroundService(
+            context, Intent(context, PhoneService::class.java).putExtra(EXTRA_IN_BACKGROUND, inBackground))
 
         /** 動いていれば、今の権限と画面の状態で使えるものを取り直す。止まっていれば、何もしない。 */
         fun refresh(context: Context) {
