@@ -104,6 +104,7 @@ arcore_odom ─ base_link   （ARCoreを使い、TFを出す設定にしたと�
 | `deviceName` | 機種名から作る | 名前空間とframe_idに使う。WindowsのPC（RoboStack）では12文字以内にする（長いトピック名でrclpyが落ちる。protocol-notes.mdの9章）。`namespace` を決めるなら、それを19文字以内にする |
 | `namespace` | 空 | 空なら `/phone/<deviceName>` |
 | `clockFromRouter` | true | 時刻をルータ（PC）の時計に合わせる。falseなら端末の時計 |
+| `autoStart` | false | 端末の起動時（とアプリの更新後）に、アプリを開かずに始める。画面ロックを解除してから始まる。自動で始めた分は、Androidがカメラと位置情報を使わせないので、画像とGNSSは、アプリを一度開くまで出ない（[常駐と自動起動](../README.ja.md#常駐と自動起動)） |
 | `imu`、`mag`、`pressure`、`illuminance`、`gnss`、`battery`、`diagnostics`、`ble`、`wifi` | 上の表 | `{"enabled":真偽,"rateHz":数}` |
 | `imuVariance` | | `orientation`（rad²）、`angularVelocity`、`linearAcceleration` の分散 |
 | `gnssRaw` | false | `gnss/raw` を出す |

@@ -62,6 +62,14 @@ class SettingsTest {
     }
 
     @Test
+    fun `auto start is off unless it is asked for, and travels in the settings JSON`() {
+        assertEquals(false, Settings().autoStart)
+        assertEquals(true, valid.merge("""{"autoStart":true}""")!!.autoStart)
+        assertEquals(valid.copy(autoStart = true), Settings.fromJson(valid.copy(autoStart = true).toJson()))
+        assertEquals(emptyList<String>(), valid.copy(autoStart = true).problems())
+    }
+
+    @Test
     fun `rates must be possible`() {
         assertTrue(valid.copy(imu = SensorConfig(true, 0.0)).problems().single().contains("IMU"))
         assertTrue(valid.copy(imu = SensorConfig(true, 5000.0)).problems().single().contains("IMU"))

@@ -9,6 +9,7 @@ Turn an Android phone into a ROS 2 sensor node. From your PC it looks like an or
 - Optionally: ARCore pose and depth, BLE and Wi-Fi scans, raw GNSS measurements, and a USB serial relay
 - Accepts commands from ROS 2: text-to-speech, vibration, torch, on-screen text
 - Keeps running with the screen off, and reconnects by itself when the network changes
+- Optionally starts itself when the phone boots, without the app being opened (see [Running in the background and starting at boot](#running-in-the-background-and-starting-at-boot))
 
 **No rcl or DDS on the phone, and no translating node on the PC.** The app speaks the
 [rmw_zenoh](https://github.com/ros2/rmw_zenoh) wire protocol directly
@@ -112,6 +113,30 @@ ros2 launch phone_sensor_bringup phones.launch.py devices:=pixel7a router:=false
 
 For several phones, give each a different device name and list them: `devices:=pixel7a,pixel8`.
 
+## Running in the background and starting at boot
+
+Pressing Start runs the app as a foreground service. Publishing continues with the screen off and with the
+app's window closed. It stops when you press Stop, either in the app or in its notification (Android does not
+let the app hide that notification while it is publishing).
+
+Turn on "start when the phone boots" (`autoStart`) and the app starts publishing **after a reboot** and
+**after the app is updated**, without being opened. It uses the saved settings as they are, so get it working
+with Start once first. Over QR code or adb the key is `{"autoStart": true}`.
+
+Android imposes these limits on it:
+
+- **With a screen lock (a PIN and so on), nothing starts until you unlock the phone once.** On a phone that
+  needs no unlocking, it starts right after boot
+- **A run started this way publishes no images and no GNSS.** Android does not let an app that has no window
+  on screen use the camera or location, and Android 15 forbids starting a camera foreground service at boot
+  outright. Opening the app reopens both on the spot. IMU, magnetometer, barometer, illuminance, battery,
+  diagnostics, the `cmd/` topics, and the serial relay all run without the app being opened
+- **Exempt the app from battery optimization** (there is a button for it at the bottom of the app's screen).
+  While it is optimized, Android may stop it. A vendor's own power saving has to be turned off as well
+  (see [Supported devices](#supported-devices))
+
+If it could not start, the app posts a "publishing stopped" notification.
+
 ## Supported devices
 
 **Only one model has actually been tested: a Pixel 7a running Android 13.** On 2026-12-12 it passed every
@@ -198,6 +223,7 @@ Anyone joining a ROS 2 graph without rcl hits this same wall
 | App says connected, but the node is invisible on the PC | Did you set `RMW_IMPLEMENTATION=rmw_zenoh_cpp` in that shell? Did you run `ros2 daemon stop`? Do `ROS_DOMAIN_ID` and the app's domain ID match? |
 | No usable LAN | Install the debug build, connect over USB, and run `python3 tools/device/phonectl.py start --usb`. It reaches the router through adb |
 | Stops after running for a while | From the app, open the battery optimization settings and exempt it |
+| Nothing starts after a reboot | Is "start when the phone boots" on? Did you unlock the phone? Is the app exempt from battery optimization? Does `adb logcat -s PhoneRos2` show it starting? |
 | `camera_info` has an all-zero K | The device has no calibration. Produce one with the [calibration steps](docs/checklists/phase3.md) and load it |
 | Wi-Fi scans are slow | An Android limit (4 scans per 2 minutes). Turn off "Wi-Fi scan throttling" in developer options |
 

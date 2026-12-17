@@ -30,6 +30,10 @@ class PhoneService : Service() {
     private var stopping = false
     private var restartAfterStop = false
     private var grantedAtStart = emptySet<String>()
+    /** 今、通知で宣言できている種類。 */
+    private var activeTypes = 0
+    /** センサを始めたときに使えた種類。あとで増えたら（アプリが開かれたら）、カメラとGNSSを開き直す。 */
+    private var typesAtStart = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -46,14 +50,13 @@ class PhoneService : Service() {
         }
         if (intent?.action == ACTION_REFRESH) {
             if (runtime != null) {
-                enterForeground()
-                restartIfPermissionsChanged()
+                restartIfUsableThingsChanged(enterForeground())
             } else if (!stopping) {
                 stopSelf()
             }
             return START_STICKY
         }
-        if (!enterForeground()) {
+        if (enterForeground() == 0) {
             notifications.notify(STOPPED_NOTIFICATION_ID, stoppedNotification())
             stopSelf()
             return START_NOT_STICKY
@@ -64,22 +67,35 @@ class PhoneService : Service() {
     }
 
     /**
-     * アプリが落ちて自動で再起動したときは、画面に出ていないので、カメラと位置情報の使用を断られる。
-     * 電池の最適化の対象なら、開始そのものも断られる。そのときはfalseを返す。
+     * アプリが落ちて自動で再起動したときや、端末の起動時に始めたときは、画面に出ていないので、カメラと位置情報の
+     * 使用を断られる。Android 15は、端末の起動時にcameraの種類で始めること自体を禁じている
+     * （[BootReceiver]）。使える種類まで落として始め、始められた種類を返す。どうしても始められなければ0を返す
+     * （電池の最適化の対象で、自動では始められないときなど）。
      */
-    private fun enterForeground(): Boolean {
-        for (types in setOf(serviceTypes(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)) {
+    private fun enterForeground(): Int {
+        for (types in candidateTypes()) {
             try {
                 ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(mutableStatus.value.link), types)
-                return true
+                activeTypes = types
+                return types
             } catch (e: SecurityException) {
-                Log.w(TAG, "カメラと位置情報は、アプリを開くまで使えない: ${e.message}")
+                Log.w(TAG, "この種類では始められない（$types）: ${e.message}")
             } catch (e: ForegroundServiceStartNotAllowedException) {
-                Log.w(TAG, "自動では再開できない: ${e.message}")
-                return false
+                Log.w(TAG, "この種類では始められない（$types）: ${e.message}")
             }
         }
-        return false
+        activeTypes = 0
+        return 0
+    }
+
+    /** 使いたい種類と、断られたときに落としていく順。カメラは、端末の起動時には使えない。 */
+    private fun candidateTypes(): List<Int> {
+        val wanted = serviceTypes()
+        return listOf(
+            wanted,
+            wanted and ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA.inv(),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
+        ).distinct()
     }
 
     private fun startRuntime() {
@@ -97,6 +113,7 @@ class PhoneService : Service() {
         }
         generation++
         grantedAtStart = grantedPermissions()
+        typesAtStart = activeTypes
         mutableStatus.value = ServiceStatus(running = true)
         runtime = PhoneRuntime(this, settings, listener)
     }
@@ -104,10 +121,14 @@ class PhoneService : Service() {
     /** センサが使う実行時の権限のうち、今許可されているもの。 */
     private fun grantedPermissions(): Set<String> = SENSOR_PERMISSIONS.filter(::isGranted).toSet()
 
-    /** 権限が変わっていれば、センサを開き直す。権限の要るセンサは、始めたときに断られると、そのままになる。 */
-    private fun restartIfPermissionsChanged() {
-        if (runtime == null || stopping || grantedPermissions() == grantedAtStart) return
-        Log.i(TAG, "権限が変わったので、始め直す")
+    /**
+     * 権限か、使える種類（カメラ、位置情報）が増えていれば、センサを開き直す。
+     * 権限の要るセンサは、始めたときに断られると、そのままになる。
+     */
+    private fun restartIfUsableThingsChanged(types: Int) {
+        if (runtime == null || stopping) return
+        if (grantedPermissions() == grantedAtStart && (types == 0 || types == typesAtStart)) return
+        Log.i(TAG, "使えるものが変わったので、始め直す")
         shutDown()
         restartAfterStop = true
     }

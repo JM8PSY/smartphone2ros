@@ -120,6 +120,7 @@ defaults). Example: `{"router":"tcp/192.168.1.10:7447","imu":{"rateHz":100},"gns
 | `deviceName` | derived from the model | Used in the namespace and frame IDs. On a Windows PC (RoboStack) keep it to 12 characters or fewer, because long topic names crash rclpy there (section 9 of `protocol-notes.md`). If you set `namespace` explicitly, keep that to 19 characters or fewer |
 | `namespace` | empty | Empty means `/phone/<deviceName>` |
 | `clockFromRouter` | true | Express timestamps on the router (PC) clock. False uses the phone's clock |
+| `autoStart` | false | Start publishing when the phone boots (and after the app is updated), without the app being opened. It waits for the phone to be unlocked, and a run started this way publishes no images and no GNSS until the app is opened once ([details](../README.md#running-in-the-background-and-starting-at-boot)) |
 | `imu`, `mag`, `pressure`, `illuminance`, `gnss`, `battery`, `diagnostics`, `ble`, `wifi` | see the table above | `{"enabled": bool, "rateHz": number}` |
 | `imuVariance` | | Variances for `orientation` (rad²), `angularVelocity`, and `linearAcceleration` |
 | `gnssRaw` | false | Publish `gnss/raw` |

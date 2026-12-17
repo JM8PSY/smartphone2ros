@@ -9,6 +9,7 @@ ROS 2の環境（RMW_IMPLEMENTATION=rmw_zenoh_cpp、ros2_wsを読み込んだも
 端末名、clockFromRouter、カメラ（ON、15Hz。レートを測るときだけ30Hz）を書き換え、最後はその設定で動かしておく。
 権限を確かめるときにONにしたBLEスキャン、Wi-Fiスキャン、GNSSの生データは、OFFに戻す。
 人の目や耳が要ること（姿勢が端末の回転についてくる、音が聞こえる、ライトが光る）は確かめない。
+autostartは端末を再起動する（画面ロックにPINなどを設定していると、解除するまで始まらないので不合格になる）。
 姿勢は、置いたままの端末で、重力と磁気と、Androidの回転ベクトルに合うことを数字で確かめる（端末を動かさない）。
 レートは1分だけ、画面を点けたまま測る。5分間のレートと、画面を消した10分間は、チェックリストのmeasureで確かめる。
 """
@@ -38,6 +39,7 @@ DENIED = ["android.permission.CAMERA", "android.permission.ACCESS_FINE_LOCATION"
           "android.permission.ACCESS_COARSE_LOCATION", "android.permission.BLUETOOTH_SCAN",
           "android.permission.POST_NOTIFICATIONS"]
 PERMISSION_CHECK_OFF = {"gnssRaw": False, "ble": {"enabled": False}, "wifi": {"enabled": False}}
+BOOT_TIMEOUT_S = 300  # 再起動して、ノードが現れるまでに待つ時間
 
 
 class Check:
@@ -186,6 +188,31 @@ def check_liveliness(c: Check) -> str:
     return f"止めて{gone:.1f}秒で消え、始めて{back:.1f}秒で現れ、強制終了して{killed:.1f}秒で消えた"
 
 
+def check_autostart(c: Check) -> str:
+    """autoStart：端末を再起動すると、アプリを開かずに送信が始まる。端末を再起動する。"""
+    try:
+        c.start(autoStart=True)  # 設定を保存させてから、いったん止める（止まっていても、起動時に始まることを見る）
+        c.device.stop()
+        c.wait_for_node(False, 15)
+        c.device.adb("reboot")
+        c.device.adb("wait-for-device", timeout=BOOT_TIMEOUT_S)
+        deadline = time.monotonic() + BOOT_TIMEOUT_S
+        while c.device.shell("getprop", "sys.boot_completed").strip() != "1":
+            assert time.monotonic() < deadline, f"{BOOT_TIMEOUT_S}秒たっても起動が終わらない"
+            time.sleep(2)
+        c.device.shell("wm", "dismiss-keyguard")  # PINなどを設定していなければ、これで解除できる
+        c.device.forward_router()  # 再起動でadb reverseが消えるので、つなぎ直す（アプリは2秒ごとに試している）
+        back = c.wait_for_node(True, BOOT_TIMEOUT_S)
+        log = c.logcat()
+        assert "自動で始める" in log, "BootReceiverが動いた記録がない（画面ロックを解除するまで始まらない端末かもしれない）"
+        return f"再起動して、アプリを開かずに{back:.0f}秒で現れた"
+    finally:
+        try:  # 設定は保存されるので、OFFに戻す
+            c.start(autoStart=False)
+        except Exception as e:
+            print(f"autoStartをOFFに戻せない: {e}", file=sys.stderr)
+
+
 def check_permissions(c: Check) -> str:
     """CLAUDE.md 6：権限を拒否しても落ちず、ほかのセンサは動く。権限の要るGNSS、BLE、Wi-FiスキャンもONにする。"""
     try:
@@ -221,6 +248,7 @@ CHECKS = {
     "commands": check_commands,
     "liveliness": check_liveliness,
     "permissions": check_permissions,
+    "autostart": check_autostart,  # 端末を再起動するので、最後に置く
 }
 
 

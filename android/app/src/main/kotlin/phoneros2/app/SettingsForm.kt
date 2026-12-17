@@ -43,6 +43,12 @@ fun SettingsForm(settings: Settings, onChange: (Settings) -> Unit, onScan: () ->
         SwitchSetting("時刻をPC（ルータ）の時計に合わせる", settings.clockFromRouter) {
             onChange(settings.copy(clockFromRouter = it))
         }
+        SwitchSetting("端末の起動時に自動で始める", settings.autoStart) { onChange(settings.copy(autoStart = it)) }
+        if (settings.autoStart) {
+            Text(
+                "自動で始めたときは、Androidがカメラと位置情報を使わせないので、画像とGNSSは、アプリを一度開くまで出ません。",
+                style = MaterialTheme.typography.bodySmall)
+        }
 
         SectionTitle("センサ")
         SensorSetting("IMU", settings.imu) { onChange(settings.copy(imu = it)) }

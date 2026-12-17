@@ -36,6 +36,12 @@ data class Settings(
      * falseなら、端末の時計（Androidの設定の日時）をそのまま使う。
      */
     val clockFromRouter: Boolean = true,
+    /**
+     * 端末の電源を入れると、アプリを開かなくても送信を始める（画面ロックを一度解除してから）。
+     * 保存された設定をそのまま使うので、[problems]が空でなければ始めない。
+     * このとき、Androidはカメラと位置情報を使わせないので、画像とGNSSは、アプリを一度開くまで出ない。
+     */
+    val autoStart: Boolean = false,
     val imu: SensorConfig = SensorConfig(true, 200.0),
     val imuVariance: ImuVarianceConfig = ImuVarianceConfig(),
     val mag: SensorConfig = SensorConfig(true, 50.0),

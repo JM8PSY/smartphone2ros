@@ -87,7 +87,7 @@ fun MainScreen(
             } else {
                 SettingsForm(settings, onSettingsChange, onScan)
             }
-            BatteryOptimizationHint(onOpenBatterySettings)
+            BatteryOptimizationHint(settings.autoStart, onOpenBatterySettings)
         }
     }
 }
@@ -143,9 +143,9 @@ private fun TopicList() {
     }
 }
 
-/** 最適化の対象だと、長く動かすうちに止められることがある。 */
+/** 最適化の対象だと、長く動かすうちに止められることがある。自動起動を使うなら、なおさら外しておきたい。 */
 @Composable
-private fun BatteryOptimizationHint(onOpen: () -> Unit) {
+private fun BatteryOptimizationHint(autoStart: Boolean, onOpen: () -> Unit) {
     val context = LocalContext.current
     var ignoring by remember { mutableStateOf(true) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -158,7 +158,8 @@ private fun BatteryOptimizationHint(onOpen: () -> Unit) {
     if (ignoring) return
     Column {
         Text(
-            "長時間動かすなら、このアプリを電池の最適化の対象から外してください。",
+            if (autoStart) "自動起動を確実にするため、このアプリを電池の最適化の対象から外してください。"
+            else "長時間動かすなら、このアプリを電池の最適化の対象から外してください。",
             style = MaterialTheme.typography.bodySmall)
         TextButton(onOpen) { Text("電池の最適化の設定を開く") }
     }
