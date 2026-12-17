@@ -113,6 +113,46 @@ ros2 launch phone_sensor_bringup phones.launch.py devices:=pixel7a router:=false
 
 For several phones, give each a different device name and list them: `devices:=pixel7a,pixel8`.
 
+## Viewing in VR
+
+You can lay the sensor values out as numeric panels in front of you in the Meta Quest browser
+(`tools/vr/`). ROS 2 is not required: the viewer reads the same zenoh keys and CDR payloads the
+phone publishes, so it adds no bridge node on the PC and does not show up in `ros2 node list`.
+
+```bash
+pip install "eclipse-zenoh==1.10.2" xxhash
+
+# when rmw_zenohd is running (the usual setup)
+python3 tools/vr/server.py --endpoint tcp/127.0.0.1:7447
+
+# when you would rather not run a router at all
+python3 tools/vr/server.py --listen
+```
+
+Open the URL it prints (`https://<PC address>:8443/`) in the Quest browser and press
+"VRで見る" (Enter VR). Nine panels — attitude, motion, magnetic field, pressure, illuminance,
+GNSS, velocity, battery and diagnostics — are arranged on an arc in front of you. Each panel shows
+the measured rate and latency alongside the values, and goes grey when its topic stops.
+
+WebXR only works in a **secure context (HTTPS or localhost)**, so the server uses a self-signed
+certificate by default; the first time, accept the warning on the headset (Advanced → Proceed).
+If you can connect the Quest to the PC over USB, you can avoid the warning entirely:
+
+```bash
+python3 tools/vr/server.py --endpoint tcp/127.0.0.1:7447 --http
+adb -s <Quest serial> reverse tcp:8443 tcp:8443   # then open http://localhost:8443/ on the Quest
+```
+
+With no phone at hand, you can replay the captured golden payloads to check the panels:
+
+```bash
+python3 tools/vr/server.py --listen &
+python3 tools/vr/replay.py
+```
+
+The steps, and what a person has to look at, are in [docs/checklists/vr.md](docs/checklists/vr.md)
+(Japanese).
+
 ## Running in the background and starting at boot
 
 Pressing Start runs the app as a foreground service. Publishing continues with the screen off and with the

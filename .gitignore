@@ -23,3 +23,6 @@ ros2_ws/log/
 *.jks
 *.keystore
 *.jks.base64
+
+# VRパネル（tools/vr）の自己署名の証明書
+tools/vr/.cert/

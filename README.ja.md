@@ -107,6 +107,44 @@ ros2 launch phone_sensor_bringup phones.launch.py devices:=pixel7a router:=false
 
 複数台を使うときは、アプリの端末名を変えて、`devices:=pixel7a,pixel8` のように並べます。
 
+## VRで見る
+
+Meta Questのブラウザで、センサの値を数値パネルとして目の前に並べられます（`tools/vr/`）。
+ROS 2はいりません。スマホが流しているのと同じzenohのキーとCDRを直接読むので、
+PC側にブリッジのノードは増えず、`ros2 node list` にも出ません。
+
+```bash
+pip install "eclipse-zenoh==1.10.2" xxhash
+
+# rmw_zenohdが動いているとき（普段の使い方）
+python3 tools/vr/server.py --endpoint tcp/127.0.0.1:7447
+
+# ルータを立てずに、これだけで受けるとき
+python3 tools/vr/server.py --listen
+```
+
+出てきたURL（`https://<PCのIP>:8443/`）を、Questのブラウザで開いて「VRで見る」を押します。
+姿勢、動き、磁気、気圧、照度、GNSS、速度、電池、診断の9枚が、目の前の円弧に並びます。
+パネルには値のほかに、実測のレートと遅れが出ます。止まったトピックは灰色になります。
+
+WebXRは**HTTPSかlocalhostでないと動きません**。そのため既定では自己署名の証明書でHTTPS配信します
+（初回だけ、Quest側で証明書の警告を［詳細］→［アクセスする］で通す）。
+QuestをUSBでPCにつなげるなら、警告を出さずに済みます。
+
+```bash
+python3 tools/vr/server.py --endpoint tcp/127.0.0.1:7447 --http
+adb -s <Questの端末番号> reverse tcp:8443 tcp:8443   # Quest側でhttp://localhost:8443/を開く
+```
+
+スマホが無いときは、キャプチャ（golden）を流してパネルの見た目だけ確かめられます。
+
+```bash
+python3 tools/vr/server.py --listen &
+python3 tools/vr/replay.py
+```
+
+手順と、人が見て確かめることは [docs/checklists/vr.md](docs/checklists/vr.md) にあります。
+
 ## 常駐と自動起動
 
 「開始」を押すと、アプリはフォアグラウンドサービスとして常駐します。画面を消しても、アプリの画面を閉じても、
